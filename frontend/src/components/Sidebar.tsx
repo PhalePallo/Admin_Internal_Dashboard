@@ -6,6 +6,7 @@ interface NavigationItem {
   label: string;
   icon: React.ElementType;
   roles: string[];
+  group?: string;
 }
 
 interface SidebarProps {
@@ -25,54 +26,107 @@ export default function Sidebar({
   onToggle,
   userRole,
 }: SidebarProps) {
+  const visibleItems = navigationItems.filter(
+    (item) => !userRole || item.roles.includes(userRole)
+  );
+  const groupedItems = visibleItems.reduce<
+    Array<{ group: string; items: NavigationItem[] }>
+  >((accumulator, item) => {
+    const group = item.group || "Workspace";
+    const existingGroup = accumulator.find((entry) => entry.group === group);
+
+    if (existingGroup) {
+      existingGroup.items.push(item);
+    } else {
+      accumulator.push({ group, items: [item] });
+    }
+
+    return accumulator;
+  }, []);
+
   return (
     <aside
       className={`${
-        sidebarOpen ? "w-72" : "w-20"
-      } hidden md:flex flex-col bg-white border-r border-slate-200 transition-all duration-300 ease-in-out`}
+        sidebarOpen ? "w-[18rem]" : "w-[5.75rem]"
+      } hidden border-r border-white/70 bg-white/62 backdrop-blur-2xl transition-all duration-300 ease-in-out md:flex md:flex-col`}
     >
-      <div className="h-20 flex items-center px-6 mb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center shadow-md border border-slate-200">
-            <img src={logo} alt="logo" className="w-6" />
+      <div className="flex h-[92px] items-center px-5">
+        <div
+          className={`flex w-full items-center ${
+            sidebarOpen ? "justify-between gap-3" : "justify-center"
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200/80 bg-white/92 shadow-sm">
+              <img src={logo} alt="logo" className="w-6" />
+            </div>
+            {sidebarOpen && (
+              <div>
+                <span className="block text-[1.05rem] font-semibold tracking-tight text-slate-950">
+                  Knit
+                </span>
+                <span className="text-xs text-slate-400">
+                  Management Console
+                </span>
+              </div>
+            )}
           </div>
           {sidebarOpen && (
-            <span className="font-bold text-xl tracking-tight">Knit</span>
+            <button
+              onClick={onToggle}
+              className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200/80 bg-white/92 text-slate-500 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-700"
+            >
+              <ChevronLeft size={18} />
+            </button>
           )}
         </div>
       </div>
 
-      <nav className="flex-1 px-4 space-y-1.5">
-        {navigationItems
-          .filter((item) => !userRole || item.roles.includes(userRole))
-          .map((item) => {
-            const Icon = item.icon;
-            const isActive = activeNav === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => onNavChange(item.id)}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg font-medium transition-all ${
-                  isActive
-                    ? "bg-indigo-50 text-indigo-600 shadow-sm"
-                    : "text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                <Icon size={20} strokeWidth={2} />
-                {sidebarOpen && <span>{item.label}</span>}
-              </button>
-            );
-          })}
+      <nav className="flex-1 overflow-y-auto px-4 pb-6">
+        {groupedItems.map((group) => (
+          <div key={group.group} className="mb-6 last:mb-0">
+            {sidebarOpen && (
+              <p className="nav-group-label">{group.group}</p>
+            )}
+            <div className="space-y-1.5">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeNav === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => onNavChange(item.id)}
+                    className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium transition-all ${
+                      isActive
+                        ? "border border-slate-200/85 bg-white text-slate-950 shadow-[0_14px_28px_-22px_rgba(15,23,42,0.32)]"
+                        : "text-slate-600 hover:bg-white/80 hover:text-slate-900"
+                    }`}
+                    aria-current={isActive ? "page" : undefined}
+                  >
+                    <Icon
+                      size={18}
+                      strokeWidth={2}
+                      className={isActive ? "text-slate-900" : "text-slate-400"}
+                    />
+                    {sidebarOpen && <span>{item.label}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
-      <div className="p-4 border-t border-slate-200">
-        <button
-          onClick={onToggle}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
-        >
-          {sidebarOpen ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}
-        </button>
-      </div>
+      {!sidebarOpen && (
+        <div className="border-t border-white/70 p-4">
+          <button
+            onClick={onToggle}
+            className="flex h-12 w-full items-center justify-center rounded-2xl border border-slate-200/80 bg-white/92 text-slate-500 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-700"
+          >
+            <ChevronRight size={18} />
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

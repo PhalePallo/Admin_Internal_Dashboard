@@ -50,7 +50,7 @@ Complete middleware suite for secure, validated, and logged API requests.
 
 ### Authentication Required (Any logged-in user)
 
-```typescript
+```ts
 import { verifyToken, asyncHandler } from "../middlewares/index.js";
 
 router.get(
@@ -65,7 +65,7 @@ router.get(
 
 ### Admin Only
 
-```typescript
+```ts
 import {
   verifyToken,
   requireAdmin,
@@ -77,7 +77,6 @@ router.post(
   verifyToken,
   requireAdmin,
   asyncHandler(async (req, res) => {
-    // Only admins can access
     res.json({ message: "Admin action" });
   })
 );
@@ -85,7 +84,7 @@ router.post(
 
 ### Multiple Roles
 
-```typescript
+```ts
 import { verifyToken, authorize, asyncHandler } from "../middlewares/index.js";
 
 router.post(
@@ -93,7 +92,6 @@ router.post(
   verifyToken,
   authorize("admin", "sales"),
   asyncHandler(async (req, res) => {
-    // Only admin and sales can access
     res.json({ message: "Payment created" });
   })
 );
@@ -101,7 +99,7 @@ router.post(
 
 ### Input Validation
 
-```typescript
+```ts
 import {
   validateRequest,
   commonValidations,
@@ -112,7 +110,6 @@ router.post(
   "/register",
   validateRequest([commonValidations.email, commonValidations.password]),
   asyncHandler(async (req, res) => {
-    // Request body is already validated
     const { email, password } = req.body;
     res.json({ success: true });
   })
@@ -121,7 +118,7 @@ router.post(
 
 ### Custom Validation
 
-```typescript
+```ts
 import { validateRequest, asyncHandler } from "../middlewares/index.js";
 
 router.post(
@@ -151,16 +148,14 @@ router.post(
 
 All errors are caught and handled consistently:
 
-```typescript
-// Thrown error
+```ts
 throw new Error("Something went wrong");
-// Response: 500 { error: "Something went wrong" }
+// Returns: 500 { error: "Something went wrong" }
 
-// Custom status error
 const error = new Error("Not found");
 error.status = 404;
 throw error;
-// Response: 404 { error: "Not found" }
+// Returns: 404 { error: "Not found" }
 ```
 
 ---
@@ -184,7 +179,7 @@ Requires user role to be "admin".
 
 Requires user to have one of specified roles.
 
-```typescript
+```ts
 authorize("admin", "sales");
 ```
 
@@ -234,13 +229,12 @@ Removes HTML and dangerous characters from request body.
 
 ## Common Validation Rules
 
-```typescript
+```ts
 import { commonValidations } from "../middlewares/index.js";
 
-// Available validations
-commonValidations.email; // Email format
-commonValidations.password; // Strong password (8+ chars, uppercase, lowercase, number)
-commonValidations.role; // Must be: admin, sales, ops
+commonValidations.email; // Valid email format
+commonValidations.password; // Strong password: 8+ chars with uppercase, lowercase, and number
+commonValidations.role; // Allowed values: admin, sales, ops
 ```
 
 ---
@@ -266,7 +260,7 @@ Example strong passwords:
 
 ### Login with Validation
 
-```
+```http
 POST /api/auth/login
 Content-Type: application/json
 
@@ -300,7 +294,7 @@ Response (400 - Invalid email):
 
 ### Admin-Only Endpoint
 
-```
+```http
 GET /api/users
 Authorization: Bearer eyJhbGc...
 
@@ -323,7 +317,7 @@ Response (403 - Not admin):
 
 ### Rate Limited Response
 
-```
+```json
 Response (429 - Too many requests):
 {
   "error": "Too many requests, please try again later",
@@ -345,13 +339,13 @@ NODE_ENV=development
 
 ## Best Practices
 
-1. **Always use `verifyToken`** on protected routes
-2. **Always use `asyncHandler`** on async route handlers
-3. **Validate input** with `validateRequest` or custom validation
-4. **Use `requireAdmin`** for admin-only routes
-5. **Use `authorize(roles)`** for role-based access
-6. **Throw errors** with custom status codes when needed
-7. **Don't manually send errors** - let error handler catch them
+1. **Always use `verifyToken`** on protected routes.
+2. **Always use `asyncHandler`** on async route handlers.
+3. **Validate input** with `validateRequest` or custom validation.
+4. **Use `requireAdmin`** for admin-only routes.
+5. **Use `authorize(...roles)`** for role-based access.
+6. **Throw errors** with custom status codes when needed.
+7. **Do not manually format generic errors** when the global error handler can do it consistently.
 
 ---
 

@@ -24,6 +24,24 @@ export const getAllPayments = async (): Promise<Payment[]> => {
 };
 
 /**
+ * Get all payment activities
+ */
+export const getAllPaymentActivities = async (): Promise<PaymentActivity[]> => {
+  try {
+    const { data, error } = await supabaseDesktop
+      .from("payment_activities")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+    return (data as PaymentActivity[]) || [];
+  } catch (error) {
+    console.error("Error fetching payment activities:", error);
+    throw error;
+  }
+};
+
+/**
  * Get payment by ID
  */
 export const getPaymentById = async (

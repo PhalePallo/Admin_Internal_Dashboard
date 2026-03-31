@@ -5,9 +5,14 @@ import {
   updateUser,
   deleteUser,
   getUserGrowthTrend,
+  getPendingInvitations,
+  getPendingInvitationById,
+  cancelPendingInvitation,
 } from "../models/userModel.js";
 import { sanitizeUser } from "../models/userModel.js";
 import { DecodedToken } from "../middlewares/auth.js";
+import { supabaseAdmin, hasSupabaseServiceRole } from "../utils/db.js";
+import { getRedirectUrl } from "../utils/authRedirects.js";
 
 interface UserRequest extends Request {
   user?: DecodedToken;
@@ -28,6 +33,27 @@ export const getAllUsers = async (
       message: "Users retrieved successfully",
       count: users.length,
       data: users.map((user) => sanitizeUser(user)),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Get pending internal user invitations (admin only).
+ */
+export const getPendingUserInvitations = async (
+  req: UserRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const invitations = await getPendingInvitations();
+
+    res.json({
+      message: "Pending invitations retrieved successfully",
+      count: invitations.length,
+      data: invitations,
     });
   } catch (error) {
     next(error);
@@ -128,6 +154,110 @@ export const deleteUserAccount = async (
     res.json({
       message: "User deleted successfully",
       data: sanitizeUser(deletedUser),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Cancel a pending invitation (admin only).
+ */
+export const cancelUserInvitation = async (
+  req: UserRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { invitationId } = req.params;
+
+    const cancelledInvitation = await cancelPendingInvitation(invitationId);
+
+    res.json({
+      message: "Invitation cancelled successfully",
+      data: cancelledInvitation,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Resend a pending invitation (admin only).
+ */
+export const resendUserInvitation = async (
+  req: UserRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { invitationId } = req.params;
+
+    if (!hasSupabaseServiceRole) {
+      const error = new Error(
+        "User invitations require SUPABASE_SERVICE_ROLE_KEY to be configured."
+      ) as Error & { status?: number };
+      error.status = 500;
+      throw error;
+    }
+
+    const invitation = await getPendingInvitationById(invitationId);
+
+    if (!invitation) {
+      const error = new Error("Pending invitation not found") as Error & {
+        status?: number;
+      };
+      error.status = 404;
+      throw error;
+    }
+
+    if (invitation.has_profile) {
+      const error = new Error(
+        "This invitation already has an internal user profile and cannot be resent automatically."
+      ) as Error & { status?: number };
+      error.status = 409;
+      throw error;
+    }
+
+    const { error: resendError } = await supabaseAdmin.auth.admin.inviteUserByEmail(
+      invitation.email,
+      {
+        data: { role: invitation.role },
+        redirectTo: getRedirectUrl(
+          req,
+          "/accept-invite",
+          "INVITE_REDIRECT_URL"
+        ),
+      }
+    );
+
+    if (resendError) {
+      const normalizedMessage = resendError.message?.toLowerCase() || "";
+
+      if (
+        resendError.status === 429 ||
+        resendError.code === "over_email_send_rate_limit" ||
+        normalizedMessage.includes("rate limit")
+      ) {
+        const error = new Error(
+          "Email sending is temporarily rate limited by Supabase. Please wait a few minutes before retrying."
+        ) as Error & { status?: number };
+        error.status = 429;
+        throw error;
+      }
+
+      const error = new Error(
+        "Supabase could not resend this invite while the current invitation remains active. Cancel the invite and send a new one if the user cannot access the original email."
+      ) as Error & { status?: number };
+      error.status = 409;
+      throw error;
+    }
+
+    const refreshedInvitation = await getPendingInvitationById(invitationId);
+
+    res.json({
+      message: "Invitation email sent again.",
+      data: refreshedInvitation || invitation,
     });
   } catch (error) {
     next(error);

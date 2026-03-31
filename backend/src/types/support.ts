@@ -1,3 +1,5 @@
+export type SupportTicketStatus = "Open" | "Pending" | "Resolved" | "Closed";
+
 export interface SupportTicket {
   id: string;
   seq: number;
@@ -5,7 +7,7 @@ export interface SupportTicket {
   category: string;
   subject: string;
   description: string;
-  status: "Open" | "Pending" | "Resolved" | "Closed";
+  status: SupportTicketStatus;
   created_by: string;
   assigned_to: string | null;
   created_at: string;

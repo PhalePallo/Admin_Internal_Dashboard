@@ -1,6 +1,84 @@
 // backend/src/models/userModel.ts
+import type { User as AuthAdminUser } from "@supabase/supabase-js";
 import { supabaseAdmin } from "../utils/db.js";
-import { User, CreateUserData, UpdateUserData } from "../types/user.js";
+import {
+  User,
+  CreateUserData,
+  UpdateUserData,
+  PendingUserInvitation,
+} from "../types/user.js";
+
+const VALID_ROLES = ["admin", "sales", "ops"] as const;
+
+const normalizeRole = (value?: string | null): User["role"] => {
+  if (value && VALID_ROLES.includes(value as User["role"])) {
+    return value as User["role"];
+  }
+
+  return "sales";
+};
+
+const isPendingInvite = (user: AuthAdminUser) =>
+  Boolean(user.invited_at) &&
+  !user.confirmed_at &&
+  !user.email_confirmed_at &&
+  !user.last_sign_in_at &&
+  !user.deleted_at;
+
+const mapPendingInvitation = (
+  authUser: AuthAdminUser,
+  profileByEmail: Map<string, Pick<User, "email" | "role">>
+): PendingUserInvitation | null => {
+  const email = authUser.email?.trim().toLowerCase();
+
+  if (!email) {
+    return null;
+  }
+
+  const linkedProfile = profileByEmail.get(email);
+
+  return {
+    id: authUser.id,
+    email,
+    role: normalizeRole(
+      (authUser.user_metadata?.role as string | undefined) ||
+        (authUser.app_metadata?.role as string | undefined) ||
+        linkedProfile?.role
+    ),
+    invited_at: authUser.invited_at || null,
+    created_at: authUser.created_at,
+    confirmation_sent_at: authUser.confirmation_sent_at || null,
+    last_sign_in_at: authUser.last_sign_in_at || null,
+    has_profile: Boolean(linkedProfile),
+  };
+};
+
+const listAllAuthUsers = async (): Promise<AuthAdminUser[]> => {
+  const users: AuthAdminUser[] = [];
+  let page = 1;
+  const perPage = 200;
+
+  while (true) {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({
+      page,
+      perPage,
+    });
+
+    if (error) {
+      throw error;
+    }
+
+    users.push(...(data.users || []));
+
+    if (!data.nextPage) {
+      break;
+    }
+
+    page = data.nextPage;
+  }
+
+  return users;
+};
 
 /**
  * Find user by email
@@ -40,8 +118,6 @@ export const getAllUsersFromDb = async (): Promise<User[]> => {
 
     if (error) throw error;
 
-    console.log("Raw users from DB:", JSON.stringify(data, null, 2));
-
     return (data as User[]) || [];
   } catch (error) {
     console.error("Error fetching all users:", error);
@@ -57,7 +133,7 @@ export const getUserCountByDateRange = async (
   endDate: Date
 ): Promise<number> => {
   try {
-    const { data, error } = await supabaseAdmin
+    const { count, error } = await supabaseAdmin
       .from("users")
       .select("*", { count: "exact", head: true })
       .gte("created_at", startDate.toISOString())
@@ -65,7 +141,7 @@ export const getUserCountByDateRange = async (
 
     if (error) throw error;
 
-    return data?.length || 0;
+    return count || 0;
   } catch (error) {
     console.error("Error fetching user count by date range:", error);
     throw error;
@@ -91,7 +167,7 @@ export const getUserGrowthTrend = async (): Promise<{
     const previousMonthEnd = new Date(now.getFullYear(), now.getMonth(), 1);
 
     // Get current month users
-    const { data: currentData, error: currentError } = await supabaseAdmin
+    const { count: currentCount, error: currentError } = await supabaseAdmin
       .from("users")
       .select("*", { count: "exact", head: true })
       .gte("created_at", currentMonthStart.toISOString());
@@ -99,7 +175,7 @@ export const getUserGrowthTrend = async (): Promise<{
     if (currentError) throw currentError;
 
     // Get previous month users
-    const { data: previousData, error: previousError } = await supabaseAdmin
+    const { count: previousCount, error: previousError } = await supabaseAdmin
       .from("users")
       .select("*", { count: "exact", head: true })
       .gte("created_at", previousMonthStart.toISOString())
@@ -107,20 +183,17 @@ export const getUserGrowthTrend = async (): Promise<{
 
     if (previousError) throw previousError;
 
-    const currentCount = currentData?.length || 0;
-    const previousCount = previousData?.length || 0;
-
     // Calculate percentage change
     const percentageChange =
-      previousCount > 0
-        ? ((currentCount - previousCount) / previousCount) * 100
-        : currentCount > 0
+      (previousCount || 0) > 0
+        ? (((currentCount || 0) - (previousCount || 0)) / (previousCount || 0)) * 100
+        : (currentCount || 0) > 0
         ? 100
         : 0;
 
     return {
-      currentCount,
-      previousCount,
+      currentCount: currentCount || 0,
+      previousCount: previousCount || 0,
       percentageChange: parseFloat(percentageChange.toFixed(1)),
     };
   } catch (error) {
@@ -230,6 +303,143 @@ export const deleteUser = async (emailOrId: string): Promise<User> => {
 };
 
 /**
+ * Get pending invite records from Supabase Auth and enrich them with app roles where available.
+ */
+export const getPendingInvitations = async (): Promise<PendingUserInvitation[]> => {
+  try {
+    const [authUsers, profiles] = await Promise.all([
+      listAllAuthUsers(),
+      getAllUsersFromDb(),
+    ]);
+
+    const profileByEmail = new Map(
+      profiles.map((profile) => [profile.email.trim().toLowerCase(), profile])
+    );
+
+    return authUsers
+      .filter(isPendingInvite)
+      .map((authUser) => mapPendingInvitation(authUser, profileByEmail))
+      .filter((invitation): invitation is PendingUserInvitation => Boolean(invitation))
+      .sort((left, right) => {
+        const leftTime = new Date(left.invited_at || left.created_at).getTime();
+        const rightTime = new Date(right.invited_at || right.created_at).getTime();
+        return rightTime - leftTime;
+      });
+  } catch (error) {
+    console.error("Error fetching pending invitations:", error);
+    throw error;
+  }
+};
+
+/**
+ * Find a pending invitation by email address.
+ */
+export const getPendingInvitationByEmail = async (
+  email: string
+): Promise<PendingUserInvitation | null> => {
+  try {
+    const normalizedEmail = email.trim().toLowerCase();
+    const invitations = await getPendingInvitations();
+
+    return (
+      invitations.find(
+        (invitation) => invitation.email.trim().toLowerCase() === normalizedEmail
+      ) || null
+    );
+  } catch (error) {
+    console.error("Error finding pending invitation by email:", error);
+    throw error;
+  }
+};
+
+/**
+ * Find a pending invitation by auth user id.
+ */
+export const getPendingInvitationById = async (
+  invitationId: string
+): Promise<PendingUserInvitation | null> => {
+  try {
+    const invitations = await getPendingInvitations();
+    return invitations.find((invitation) => invitation.id === invitationId) || null;
+  } catch (error) {
+    console.error("Error finding pending invitation by id:", error);
+    throw error;
+  }
+};
+
+/**
+ * Cancel an unconfirmed invitation by deleting its auth user.
+ * This only applies to invite records that have not been confirmed and do not
+ * have an internal user profile yet.
+ */
+export const cancelPendingInvitation = async (
+  invitationId: string
+): Promise<PendingUserInvitation> => {
+  try {
+    const { data, error } = await supabaseAdmin.auth.admin.getUserById(invitationId);
+
+    if (error) {
+      throw error;
+    }
+
+    const authUser = data.user;
+
+    if (!authUser) {
+      const notFoundError = new Error("Invitation not found") as Error & {
+        status?: number;
+      };
+      notFoundError.status = 404;
+      throw notFoundError;
+    }
+
+    if (!isPendingInvite(authUser)) {
+      const invalidStateError = new Error(
+        "Only unconfirmed invitations can be cancelled."
+      ) as Error & { status?: number };
+      invalidStateError.status = 409;
+      throw invalidStateError;
+    }
+
+    const email = authUser.email?.trim().toLowerCase();
+    const linkedProfile = email ? await getUserByEmail(email) : null;
+
+    if (linkedProfile) {
+      const conflictError = new Error(
+        "This invitation already has an internal user profile and cannot be cancelled automatically."
+      ) as Error & { status?: number };
+      conflictError.status = 409;
+      throw conflictError;
+    }
+
+    const invitation = mapPendingInvitation(
+      authUser,
+      new Map<string, Pick<User, "email" | "role">>()
+    );
+
+    if (!invitation) {
+      const malformedError = new Error(
+        "The invitation record is missing the invited email address."
+      ) as Error & { status?: number };
+      malformedError.status = 400;
+      throw malformedError;
+    }
+
+    const { error: deleteError } = await supabaseAdmin.auth.admin.deleteUser(
+      invitationId
+    );
+
+    if (deleteError) {
+      throw deleteError;
+    }
+
+    return invitation;
+  } catch (error) {
+    console.error("Error cancelling pending invitation:", error);
+    throw error;
+  }
+};
+
+/**
  * Remove sensitive data from user object and convert is_active to status
  */
 export const sanitizeUser = (
@@ -237,18 +447,12 @@ export const sanitizeUser = (
 ): (Omit<User, "password" | "is_active"> & { status: string }) | null => {
   if (!user) return null;
 
-  console.log("Sanitizing user:", JSON.stringify(user, null, 2));
-
-  const { password, is_active, ...sanitized } = user;
+  const { password, password_hash, is_active, ...sanitized } = user;
 
   // Convert is_active boolean to status string
   // Default to true (active) if is_active is null/undefined
-  const result = {
+  return {
     ...sanitized,
     status: is_active !== false ? "active" : "inactive",
   };
-
-  console.log("Sanitized result:", JSON.stringify(result, null, 2));
-
-  return result;
 };

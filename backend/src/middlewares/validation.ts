@@ -11,6 +11,9 @@ interface ValidatorRule {
   message: string;
 }
 
+export const PASSWORD_REQUIREMENTS_MESSAGE =
+  "Password must be at least 8 characters and include uppercase, lowercase, a number, and a special character";
+
 /**
  * Validate request body against rules
  */
@@ -52,7 +55,14 @@ export const isValidEmail = (email: string): boolean => {
  * Validate password strength
  */
 export const isStrongPassword = (password: string): boolean => {
-  return password.length >= 6;
+  return (
+    typeof password === "string" &&
+    password.length >= 8 &&
+    /[a-z]/.test(password) &&
+    /[A-Z]/.test(password) &&
+    /\d/.test(password) &&
+    /[^A-Za-z0-9]/.test(password)
+  );
 };
 
 /**
@@ -64,10 +74,16 @@ export const commonValidations = {
     validate: (value: any) => isValidEmail(value),
     message: "Invalid email format",
   },
-  password: {
+  passwordRequired: {
+    field: "password",
+    validate: (value: any) =>
+      typeof value === "string" && value.length > 0,
+    message: "Password is required",
+  },
+  strongPassword: {
     field: "password",
     validate: (value: any) => isStrongPassword(value),
-    message: "Password must be at least 6 characters",
+    message: PASSWORD_REQUIREMENTS_MESSAGE,
   },
   role: {
     field: "role",

@@ -1,24 +1,26 @@
 import { useState, useEffect } from "react";
 import {
   Search,
-  Edit2,
-  Trash2,
   ToggleRight,
   AlertCircle,
   CheckCircle,
   Loader,
-  MoreVertical,
   Filter,
   User,
-  Check,
   X,
   ChevronDown,
+  Mail,
+  Ban,
+  RotateCw,
 } from "lucide-react";
 import {
   getAllUsers,
+  getPendingInvitations,
   updateUserStatus,
-  deleteUser as deleteUserApi,
-  createUser as createUserApi,
+  inviteUser as inviteUserApi,
+  cancelPendingInvitation as cancelPendingInvitationApi,
+  resendPendingInvitation as resendPendingInvitationApi,
+  ApiError,
 } from "../utils/api";
 import AddUserModal from "./AddUserModal";
 
@@ -29,18 +31,21 @@ interface User {
   created_at?: string | null;
 }
 
+interface PendingInvitation {
+  id: string;
+  email: string;
+  role: "admin" | "sales" | "ops";
+  invited_at: string | null;
+  created_at: string;
+  confirmation_sent_at?: string | null;
+  has_profile: boolean;
+}
+
+const RESEND_COOLDOWN_MS = 5 * 60 * 1000;
+
 interface UserManagementProps {
   initialUsers?: User[];
 }
-
-const defaultUsers: User[] = [
-  {
-    email: "admin@knit.com",
-    role: "admin",
-    status: "active",
-    created_at: "2025-01-01",
-  },
-];
 
 const roleColors: Record<User["role"], string> = {
   admin: "bg-purple-100 text-purple-800",
@@ -54,52 +59,83 @@ const statusColors: Record<User["status"], string> = {
 };
 
 export default function UserManagement({ initialUsers }: UserManagementProps) {
-  const [users, setUsers] = useState<User[]>(initialUsers || defaultUsers);
+  const [users, setUsers] = useState<User[]>(initialUsers || []);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterRole, setFilterRole] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
   const [loading, setLoading] = useState(false);
+  const [invitationsLoading, setInvitationsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [invitationError, setInvitationError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [deleteConfirm, setDeleteConfirm] = useState<string | number | null>(
-    null
-  );
   const [showAddModal, setShowAddModal] = useState(false);
   const [newUserEmail, setNewUserEmail] = useState("");
-  const [newUserPassword, setNewUserPassword] = useState("");
   const [newUserRole, setNewUserRole] = useState<"admin" | "sales" | "ops">(
     "ops"
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [addUserError, setAddUserError] = useState<string | null>(null);
+  const [pendingInvitations, setPendingInvitations] = useState<PendingInvitation[]>(
+    []
+  );
+  const [cancelingInvitationId, setCancelingInvitationId] = useState<string | null>(
+    null
+  );
+  const [resendingInvitationId, setResendingInvitationId] = useState<string | null>(
+    null
+  );
+  const [now, setNow] = useState(() => Date.now());
+
+  const loadUsers = async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const response = await getAllUsers();
+      setUsers(Array.isArray(response?.data) ? response.data : []);
+    } catch (err) {
+      console.error("Fetch users failed:", err);
+      if (err instanceof ApiError && err.status === 401) {
+        return;
+      }
+      setUsers([]);
+      setError("Unable to load users right now. Please try again later.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadPendingInvitations = async () => {
+    setInvitationsLoading(true);
+    setInvitationError(null);
+
+    try {
+      const response = await getPendingInvitations();
+      setPendingInvitations(Array.isArray(response?.data) ? response.data : []);
+    } catch (err) {
+      console.error("Fetch pending invitations failed:", err);
+      if (err instanceof ApiError && err.status === 401) {
+        return;
+      }
+      setPendingInvitations([]);
+      setInvitationError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load pending invitations right now."
+      );
+    } finally {
+      setInvitationsLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchUsers = async () => {
-      setLoading(true);
-      setError(null);
+    void loadUsers();
+    void loadPendingInvitations();
+  }, []);
 
-      try {
-        const response = await getAllUsers();
-        console.log("RAW API RESPONSE:", response);
-        console.log("API data property:", response?.data);
-
-        const apiUsers = Array.isArray(response?.data) ? response.data : [];
-        console.log("Parsed apiUsers:", apiUsers);
-
-        if (apiUsers.length > 0) {
-          console.log("Setting users from API:", apiUsers);
-          setUsers(apiUsers);
-        } else {
-          console.warn("No users from API, keeping defaults");
-        }
-      } catch (err) {
-        console.error("Fetch users failed:", err);
-        setError("Failed to fetch users. Please try again later.");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchUsers();
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const filteredUsers = users.filter((user) => {
@@ -125,7 +161,6 @@ export default function UserManagement({ initialUsers }: UserManagementProps) {
         `[Status Toggle] Updating user ${user.email} to ${newStatus}`
       );
       const response = await updateUserStatus(user.email, newStatus);
-      console.log(`[Status Toggle] Response:`, response);
       setUsers((prev) =>
         prev.map((u) =>
           u.email === user.email
@@ -150,66 +185,147 @@ export default function UserManagement({ initialUsers }: UserManagementProps) {
     }
   };
 
-  const handleDeleteUser = async (userId: string | number) => {
-    try {
-      const user = users.find((u) => u.email === String(userId));
-      if (!user) return;
-      // Use email as the identifier since it's the primary key
-      await deleteUserApi(user.email);
-      setUsers((prev) => prev.filter((u) => u.email !== user.email));
-      setDeleteConfirm(null);
-    } catch (err) {
-      console.error("Delete user failed:", err);
-      setError("Failed to delete user");
-      setTimeout(() => setError(null), 3000);
-    }
-  };
-
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
 
     // Validation
-    if (!newUserEmail || !newUserPassword) {
-      setError("Email and password are required");
-      setTimeout(() => setError(null), 3000);
+    if (!newUserEmail) {
+      setAddUserError("Email is required.");
       return;
     }
 
-    if (newUserPassword.length < 6) {
-      setError("Password must be at least 6 characters");
-      setTimeout(() => setError(null), 3000);
+    const normalizedEmail = newUserEmail.trim().toLowerCase();
+    const existingPendingInvitation = pendingInvitations.find(
+      (invitation) => invitation.email.trim().toLowerCase() === normalizedEmail
+    );
+
+    if (existingPendingInvitation) {
+      setAddUserError(
+        "An invitation is already pending for this email. Ask the user to check their inbox, or cancel the pending invite before sending another."
+      );
       return;
     }
 
+    setAddUserError(null);
     setIsSubmitting(true);
     try {
-      const response = await createUserApi(
-        newUserEmail,
-        newUserPassword,
-        newUserRole
-      );
-
-      // Add the new user to the list
-      const newUser: User = {
-        email: response.data.email,
-        role: response.data.role,
-        status: response.data.status,
-        created_at: response.data.created_at,
-      };
-
-      setUsers((prev) => [newUser, ...prev]);
+      const response = await inviteUserApi(normalizedEmail, newUserRole);
+      setAddUserError(null);
       setShowAddModal(false);
       setNewUserEmail("");
-      setNewUserPassword("");
       setNewUserRole("ops");
-      setError("User created successfully!");
-      setTimeout(() => setError(null), 3000);
+      await loadPendingInvitations();
+      setSuccess(
+        response.message ||
+          "Invitation sent successfully. It now appears under Pending Invitations."
+      );
+      setTimeout(() => setSuccess(null), 3000);
     } catch (err) {
-      console.error("Create user failed:", err);
-      setError(err instanceof Error ? err.message : "Failed to create user");
-      setTimeout(() => setError(null), 3000);
+      console.error("Invite user failed:", err);
+      setAddUserError(
+        err instanceof Error ? err.message : "Failed to send invitation"
+      );
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleOpenAddModal = () => {
+    setAddUserError(null);
+    setShowAddModal(true);
+  };
+
+  const handleCloseAddModal = () => {
+    setAddUserError(null);
+    setShowAddModal(false);
+  };
+
+  const handleCancelInvitation = async (invitation: PendingInvitation) => {
+    const confirmed = window.confirm(
+      `Cancel the pending invitation for ${invitation.email}?`
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    setInvitationError(null);
+    setCancelingInvitationId(invitation.id);
+
+    try {
+      const response = await cancelPendingInvitationApi(invitation.id);
+      setPendingInvitations((prev) =>
+        prev.filter((pending) => pending.id !== invitation.id)
+      );
+      setSuccess(
+        response.message || `Invitation cancelled for ${invitation.email}.`
+      );
+      setTimeout(() => setSuccess(null), 3000);
+    } catch (err) {
+      console.error("Cancel invitation failed:", err);
+      setInvitationError(
+        err instanceof Error ? err.message : "Unable to cancel this invitation."
+      );
+    } finally {
+      setCancelingInvitationId(null);
+    }
+  };
+
+  const getInvitationLastSentAt = (invitation: PendingInvitation) =>
+    invitation.confirmation_sent_at || invitation.invited_at || invitation.created_at;
+
+  const getResendCooldownRemainingMs = (invitation: PendingInvitation) => {
+    const lastSentAt = getInvitationLastSentAt(invitation);
+    const lastSentTimestamp = new Date(lastSentAt).getTime();
+
+    if (Number.isNaN(lastSentTimestamp)) {
+      return 0;
+    }
+
+    return Math.max(0, lastSentTimestamp + RESEND_COOLDOWN_MS - now);
+  };
+
+  const formatCooldownLabel = (remainingMs: number) => {
+    const totalMinutes = Math.ceil(remainingMs / 60000);
+    if (totalMinutes <= 1) {
+      return "Available in under a minute";
+    }
+
+    return `Available in ${totalMinutes} minutes`;
+  };
+
+  const handleResendInvitation = async (invitation: PendingInvitation) => {
+    const cooldownRemaining = getResendCooldownRemainingMs(invitation);
+
+    if (cooldownRemaining > 0) {
+      setInvitationError(
+        `This invite was sent recently. ${formatCooldownLabel(
+          cooldownRemaining
+        )} before resending.`
+      );
+      return;
+    }
+
+    setInvitationError(null);
+    setResendingInvitationId(invitation.id);
+
+    try {
+      const response = await resendPendingInvitationApi(invitation.id);
+      setPendingInvitations((prev) =>
+        prev.map((pending) =>
+          pending.id === invitation.id ? response.data ?? pending : pending
+        )
+      );
+      setNow(Date.now());
+      setSuccess(response.message || `Invitation resent to ${invitation.email}.`);
+      setTimeout(() => setSuccess(null), 3000);
+    } catch (err) {
+      console.error("Resend invitation failed:", err);
+      setInvitationError(
+        err instanceof Error ? err.message : "Unable to resend this invitation."
+      );
+    } finally {
+      setResendingInvitationId(null);
     }
   };
 
@@ -226,7 +342,7 @@ export default function UserManagement({ initialUsers }: UserManagementProps) {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6">
+    <div className="p-6">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* HEADER */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -235,15 +351,15 @@ export default function UserManagement({ initialUsers }: UserManagementProps) {
               User Management
             </h2>
             <p className="text-gray-600 mt-1">
-              Manage team members and permissions
+              Manage internal users and access roles
             </p>
           </div>
           <button
-            onClick={() => setShowAddModal(true)}
+            onClick={handleOpenAddModal}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 text-white font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
           >
             <User size={18} />
-            Add User
+            Invite User
           </button>
         </div>
 
@@ -341,6 +457,138 @@ export default function UserManagement({ initialUsers }: UserManagementProps) {
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="bg-white rounded-2xl shadow-sm border overflow-hidden">
+          <div className="border-b border-gray-100 px-6 py-5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="text-xl font-semibold text-gray-900">
+                  Pending Invitations
+                </h3>
+                <p className="mt-1 text-sm text-gray-600">
+                  Invitations waiting for recipients to accept and finish setting up their accounts.
+                </p>
+              </div>
+              <span className="inline-flex w-fit items-center rounded-full bg-amber-50 px-3 py-1 text-sm font-medium text-amber-700">
+                {pendingInvitations.length} pending
+              </span>
+            </div>
+          </div>
+
+          {invitationError && (
+            <div className="border-b border-red-100 bg-red-50 px-6 py-4">
+              <p className="text-sm font-medium text-red-700">{invitationError}</p>
+            </div>
+          )}
+
+          {invitationsLoading ? (
+            <div className="flex items-center justify-center p-10">
+              <div className="flex flex-col items-center gap-3">
+                <Loader className="animate-spin text-indigo-600" size={28} />
+                <p className="text-sm text-gray-600">Loading invitations...</p>
+              </div>
+            </div>
+          ) : pendingInvitations.length === 0 ? (
+            <div className="px-6 py-10 text-center">
+              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-gray-100">
+                <Mail className="text-gray-400" size={22} />
+              </div>
+              <h4 className="text-lg font-semibold text-gray-900">
+                No pending invitations
+              </h4>
+              <p className="mt-2 text-sm text-gray-600">
+                New invitations will appear here until the recipient completes setup.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-100">
+              {pendingInvitations.map((invitation) => (
+                <div
+                  key={invitation.id}
+                  className="flex flex-col gap-4 px-6 py-5 lg:flex-row lg:items-center lg:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <p className="truncate text-base font-semibold text-gray-900">
+                        {invitation.email}
+                      </p>
+                      <span
+                        className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium ${
+                          roleColors[invitation.role]
+                        }`}
+                      >
+                        {invitation.role.charAt(0).toUpperCase() +
+                          invitation.role.slice(1)}
+                      </span>
+                      <span className="inline-flex items-center rounded-full bg-amber-50 px-3 py-1 text-sm font-medium text-amber-700">
+                        Pending
+                      </span>
+                    </div>
+                    <p className="mt-2 text-sm text-gray-600">
+                      Sent {formatDate(invitation.invited_at || invitation.created_at)}
+                    </p>
+                    <p className="mt-1 text-sm text-gray-500">
+                      Resend is available 5 minutes after the latest invite email.
+                    </p>
+                    {getResendCooldownRemainingMs(invitation) > 0 && (
+                      <p className="mt-1 text-sm text-amber-700">
+                        {formatCooldownLabel(getResendCooldownRemainingMs(invitation))}
+                      </p>
+                    )}
+                    {invitation.has_profile && (
+                      <p className="mt-1 text-sm text-amber-700">
+                        This record is linked to an internal profile and cannot be cancelled automatically.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <button
+                      onClick={() => handleResendInvitation(invitation)}
+                      disabled={
+                        resendingInvitationId === invitation.id ||
+                        invitation.has_profile ||
+                        getResendCooldownRemainingMs(invitation) > 0
+                      }
+                      className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {resendingInvitationId === invitation.id ? (
+                        <>
+                          <Loader size={16} className="animate-spin" />
+                          Resending...
+                        </>
+                      ) : (
+                        <>
+                          <RotateCw size={16} />
+                          Resend Invite
+                        </>
+                      )}
+                    </button>
+                    <button
+                      onClick={() => handleCancelInvitation(invitation)}
+                      disabled={
+                        cancelingInvitationId === invitation.id || invitation.has_profile
+                      }
+                      className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {cancelingInvitationId === invitation.id ? (
+                        <>
+                          <Loader size={16} className="animate-spin" />
+                          Cancelling...
+                        </>
+                      ) : (
+                        <>
+                          <Ban size={16} />
+                          Cancel Invite
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* TABLE CARD */}
@@ -498,15 +746,14 @@ export default function UserManagement({ initialUsers }: UserManagementProps) {
       {/* ADD USER MODAL */}
       <AddUserModal
         isOpen={showAddModal}
-        onClose={() => setShowAddModal(false)}
+        onClose={handleCloseAddModal}
         onSubmit={handleAddUser}
         email={newUserEmail}
         setEmail={setNewUserEmail}
-        password={newUserPassword}
-        setPassword={setNewUserPassword}
         role={newUserRole}
         setRole={setNewUserRole}
         isSubmitting={isSubmitting}
+        error={addUserError}
       />
 
       {/* Add CSS animation */}

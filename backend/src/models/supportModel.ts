@@ -3,6 +3,7 @@ import {
   SupportTicket,
   SupportMessage,
   SupportTicketEvent,
+  SupportTicketStatus,
   SupportTicketWithDetails,
 } from "../types/support.js";
 
@@ -20,6 +21,24 @@ export const getAllSupportTickets = async (): Promise<SupportTicket[]> => {
     return (data as SupportTicket[]) || [];
   } catch (error) {
     console.error("Error fetching support tickets:", error);
+    throw error;
+  }
+};
+
+/**
+ * Get all support ticket events
+ */
+export const getAllSupportTicketEvents = async (): Promise<SupportTicketEvent[]> => {
+  try {
+    const { data, error } = await supabaseDesktop
+      .from("support_ticket_events")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+    return (data as SupportTicketEvent[]) || [];
+  } catch (error) {
+    console.error("Error fetching support ticket events:", error);
     throw error;
   }
 };
@@ -73,7 +92,7 @@ export const getSupportTicketByCode = async (
  * Get support tickets by status
  */
 export const getSupportTicketsByStatus = async (
-  status: "Open" | "Pending" | "Resolved" | "Closed"
+  status: SupportTicketStatus
 ): Promise<SupportTicket[]> => {
   try {
     const { data, error } = await supabaseDesktop
@@ -282,6 +301,70 @@ export const getSupportTicketStatistics = async (): Promise<{
     };
   } catch (error) {
     console.error("Error fetching support ticket statistics:", error);
+    throw error;
+  }
+};
+
+/**
+ * Update the status of a support ticket and record the change as an event when possible.
+ */
+export const updateSupportTicketStatus = async (
+  ticketId: string,
+  status: SupportTicketStatus,
+  actorId?: string
+): Promise<SupportTicket | null> => {
+  try {
+    const existingTicket = await getSupportTicketById(ticketId);
+
+    if (!existingTicket) {
+      return null;
+    }
+
+    if (existingTicket.status === status) {
+      return existingTicket;
+    }
+
+    const updatedAt = new Date().toISOString();
+    const { data, error } = await supabaseDesktop
+      .from("support_tickets")
+      .update({
+        status,
+        updated_at: updatedAt,
+      })
+      .eq("id", ticketId)
+      .select("*")
+      .single();
+
+    if (error) throw error;
+
+    const updatedTicket = (data as SupportTicket) || null;
+
+    if (!updatedTicket) {
+      return null;
+    }
+
+    const { error: eventError } = await supabaseDesktop
+      .from("support_ticket_events")
+      .insert({
+        ticket_id: ticketId,
+        actor_id: actorId || null,
+        event_type: "status_changed",
+        metadata: {
+          previousStatus: existingTicket.status,
+          nextStatus: status,
+        },
+      });
+
+    if (eventError) {
+      console.warn(
+        `Support ticket ${ticketId} status updated but event logging failed:`,
+        eventError
+      );
+    }
+
+    return updatedTicket;
+  } catch (error) {
+    console.error(`Error updating support ticket ${ticketId} status:`, error);
     throw error;
   }
 };

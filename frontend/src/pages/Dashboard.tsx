@@ -4,13 +4,12 @@ import {
   LayoutDashboard,
   School,
   Briefcase,
-  BarChart3,
   Headphones,
   CircleDollarSign,
   Settings,
-  Users,
+  Building2,
   DollarSign,
-  AlertCircle,
+  ListTodo,
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import MobileSidebar from "../components/MobileSidebar";
@@ -18,19 +17,33 @@ import Header from "../components/Header";
 import MetricsGrid from "../components/MetricsGrid";
 import ActivityCards from "../components/ActivityCards";
 import SystemStats from "../components/SystemStats";
+import OperationalOverview from "../components/OperationalOverview";
+import SchoolManagementHub from "../components/SchoolManagementHub";
+import TaskManagementHub from "../components/TaskManagementHub";
+import SupportOverview from "../components/SupportOverview";
 import UserManagement from "../components/UserManagement";
-import PaymentManagement from "../components/PaymentManagement";
+import FinanceHub from "../components/FinanceHub";
+import { clearAuthSession, getStoredUser } from "../utils/auth";
 import {
-  getAllUsers,
-  getUserTrend,
-  getAllSchools,
-  getPaymentStatistics,
-  getSchoolTrend,
-  getPaymentTrend,
-  getRecentStudents,
-  getTopSchools,
-  getApplicationStats,
+  getDashboardData,
+  type DashboardDataResponse,
 } from "../utils/api";
+import {
+  buildOnboardingMetrics,
+  buildAttentionItems,
+  buildCustomerSatisfactionMetrics,
+  buildCollectionActivityMetrics,
+  buildDashboardAlerts,
+  buildHeaderNotifications,
+  buildProductAdoptionMetrics,
+  type CollectionActivityMetrics,
+  type OnboardingMetrics,
+} from "../utils/dashboardMetrics";
+import {
+  buildFinanceMetrics,
+  buildSchoolManagementProfiles,
+  buildTaskManagementMetrics,
+} from "../utils/managementHubs";
 
 interface User {
   id: string;
@@ -41,298 +54,266 @@ interface User {
 const navigationItems = [
   {
     id: "overview",
-    label: "Overview",
+    label: "Dashboard",
     icon: LayoutDashboard,
     roles: ["admin", "sales", "ops"],
+    group: "Executive",
   },
-  { id: "schools", label: "Schools", icon: School, roles: ["admin", "sales"] },
   {
-    id: "sales-crm",
-    label: "Sales CRM",
-    icon: Briefcase,
+    id: "schools",
+    label: "Schools",
+    icon: Building2,
     roles: ["admin", "sales"],
+    group: "Platform",
   },
   {
-    id: "analytics",
-    label: "Analytics",
-    icon: BarChart3,
-    roles: ["admin", "ops"],
+    id: "task-management",
+    label: "Task Management",
+    icon: ListTodo,
+    roles: ["admin", "sales", "ops"],
+    group: "Operations",
   },
   {
     id: "support",
-    label: "Support",
+    label: "Customer Service",
     icon: Headphones,
     roles: ["admin", "sales", "ops"],
+    group: "Operations",
   },
-  { id: "finance", label: "Finance", icon: CircleDollarSign, roles: ["admin"] },
-  { id: "settings", label: "Settings", icon: Settings, roles: ["admin"] },
+  {
+    id: "finance",
+    label: "Finance",
+    icon: CircleDollarSign,
+    roles: ["admin"],
+    group: "Platform",
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    icon: Settings,
+    roles: ["admin"],
+    group: "Admin",
+  },
 ];
 
-const getMetricsData = (
-  totalUsersCount: number,
-  userTrend: number,
-  totalSchools: number,
-  schoolsTrend: number,
-  totalPaymentsAmount: number,
-  paymentsTrend: number
-) => [
-  {
-    title: "Total Users",
-    value: totalUsersCount.toLocaleString(),
-    description: "Active users in the system",
-    icon: Users,
-    bgColor: "bg-blue-50",
-    textColor: "text-blue-600",
-    trend: `${userTrend >= 0 ? "+" : ""}${userTrend}%`,
-  },
+const navigationDescriptions: Record<string, string> = {
+  overview: "Executive summary of growth, revenue, service health, and risk.",
+  schools: "School account health, onboarding movement, and operating context.",
+  "task-management": "Queues, operational workload, and follow-up priorities.",
+  support: "Support ticket visibility and real-time customer issue tracking.",
+  finance: "Collections, payment health, and financial performance signals.",
+  settings: "Internal user administration and workspace configuration.",
+};
+
+const KPI_TREND_WINDOW_DAYS = 30;
+
+const getMetricsData = ({
+  totalSchoolsCount,
+  onboardingMetrics,
+  collectionActivity,
+}: {
+  totalSchoolsCount: number;
+  onboardingMetrics: OnboardingMetrics;
+  collectionActivity: CollectionActivityMetrics;
+}) => [
   {
     title: "Total Schools",
-    value: totalSchools.toString(),
-    description: "Active schools/clients",
+    value: totalSchoolsCount.toLocaleString(),
+    description: "School accounts from the current desktop Supabase workspace",
+    icon: School,
+    bgColor: "bg-blue-50",
+    textColor: "text-blue-600",
+  },
+  {
+    title: "Schools Onboarded",
+    value: onboardingMetrics.completedCount.toString(),
+    description: `${onboardingMetrics.completedWindowCount} moved beyond trial in the last ${KPI_TREND_WINDOW_DAYS} days`,
     icon: School,
     bgColor: "bg-green-50",
     textColor: "text-green-600",
-    trend: `${schoolsTrend >= 0 ? "+" : ""}${schoolsTrend}%`,
+    trend: `${onboardingMetrics.completedTrend >= 0 ? "+" : ""}${onboardingMetrics.completedTrend}%`,
   },
   {
-    title: "Payments Received",
-    value: `R${totalPaymentsAmount.toLocaleString()}`,
-    description: "This month",
+    title: "Schools in Pipeline",
+    value: onboardingMetrics.pipelineCount.toString(),
+    description: `${onboardingMetrics.inProgressCount} active trial schools • ${onboardingMetrics.stalledCount} stalled beyond 14 days`,
+    icon: Briefcase,
+    bgColor: "bg-amber-50",
+    textColor: "text-amber-600",
+  },
+  {
+    title: "Collections This Month",
+    value: collectionActivity.monthTotalLabel,
+    description: `Based on successful payments • ${collectionActivity.todayTotalLabel} today • ${collectionActivity.weekTotalLabel} last 7 days`,
     icon: DollarSign,
     bgColor: "bg-emerald-50",
     textColor: "text-emerald-600",
-    trend: `${paymentsTrend >= 0 ? "+" : ""}${paymentsTrend}%`,
-  },
-  {
-    title: "Pending Actions",
-    value: "12",
-    description: "Require your attention",
-    icon: AlertCircle,
-    bgColor: "bg-amber-100",
-    textColor: "text-amber-600",
-    isAlert: true,
+    trend: `${collectionActivity.monthTrend >= 0 ? "+" : ""}${collectionActivity.monthTrend}%`,
   },
 ];
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const [user, setUser] = useState<User | null>(null);
+  const [user] = useState<User | null>(() => {
+    const storedUser = getStoredUser();
+
+    if (!storedUser) {
+      return null;
+    }
+
+    return {
+      id: storedUser.id || storedUser.email,
+      email: storedUser.email,
+      role: storedUser.role || "sales",
+    };
+  });
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeNav, setActiveNav] = useState("overview");
-  const [totalUsersCount, setTotalUsersCount] = useState(0);
-  const [userTrend, setUserTrend] = useState(0);
-  const [totalSchools, setTotalSchools] = useState(0);
-  const [schoolsTrend, setSchoolsTrend] = useState(0);
-  const [totalPaymentsAmount, setTotalPaymentsAmount] = useState(0);
-  const [paymentsTrend, setPaymentsTrend] = useState(0);
-  const [paymentStatusData, setPaymentStatusData] = useState<
-    Array<{
-      status: "Paid" | "Pending" | "Overdue";
-      count: number;
-      percentage: number;
-      color: string;
-    }>
-  >([
-    { status: "Paid", count: 0, percentage: 0, color: "#22c55e" },
-    { status: "Pending", count: 0, percentage: 0, color: "#eab308" },
-    { status: "Overdue", count: 0, percentage: 0, color: "#ef4444" },
-  ]);
-  const [recentUsers, setRecentUsers] = useState<
-    Array<{
-      id: string;
-      name: string;
-      initials: string;
-      timestamp: string;
-      color: string;
-    }>
-  >([]);
-  const [topSchools, setTopSchools] = useState<
-    Array<{ name: string; userCount: number; color: string }>
-  >([]);
-  const [systemStats, setSystemStats] = useState<
-    Array<{ label: string; value: string; description: string }>
-  >([]);
-  const [loading, setLoading] = useState(true);
+  const [dashboardData, setDashboardData] = useState<DashboardDataResponse | null>(
+    null
+  );
 
-  useEffect(() => {
-    const userData = localStorage.getItem("user");
-    if (userData) {
-      const parsedUser = JSON.parse(userData);
-      if (!parsedUser.role) parsedUser.role = "sales";
-      setUser(parsedUser);
+  const schools = dashboardData?.schools || [];
+  const billingLearners = dashboardData?.billingLearners || [];
+  const paymentRecords = dashboardData?.payments || [];
+  const paymentActivities = dashboardData?.paymentActivities || [];
+  const supportTickets = dashboardData?.supportTickets || [];
+  const supportTicketStats = dashboardData?.supportTicketStats || null;
+  const supportTicketEvents = dashboardData?.supportTicketEvents || [];
+  const headerNotifications = buildHeaderNotifications(supportTickets);
+
+  const onboardingMetrics = buildOnboardingMetrics(schools);
+  const collectionActivity = buildCollectionActivityMetrics(paymentRecords);
+  const totalTrackedSchools = schools.length;
+  const productAdoption = buildProductAdoptionMetrics({
+    schools,
+    billingLearners,
+    payments: paymentRecords,
+    paymentActivities,
+    supportTickets,
+    supportTicketEvents,
+  });
+  const customerSatisfaction = buildCustomerSatisfactionMetrics(
+    supportTicketStats,
+    supportTickets
+  );
+  const schoolProfiles = buildSchoolManagementProfiles({
+    schools,
+    billingLearners,
+    payments: paymentRecords,
+    supportTickets,
+  });
+  const taskManagementMetrics = buildTaskManagementMetrics({
+    onboardingMetrics,
+    payments: paymentRecords,
+    supportTickets,
+  });
+  const financeMetrics = buildFinanceMetrics({
+    schools,
+    billingLearners,
+    payments: paymentRecords,
+    paymentActivities,
+  });
+  const suspendedSchoolCount = schools.filter(
+    (school) => school.status === "suspended"
+  ).length;
+  const alerts = buildDashboardAlerts({
+    payments: paymentRecords,
+    collectionActivity,
+    stalledSchoolCount: onboardingMetrics.stalledCount,
+    stalledSchoolTimestamp: onboardingMetrics.stalledSchools[0]?.lastActivityAt,
+    supportStats: supportTicketStats,
+    supportTickets,
+  });
+  const attentionItems = buildAttentionItems({
+    stalledSchoolCount: onboardingMetrics.stalledCount,
+    pendingSchoolCount: onboardingMetrics.pipelineCount,
+    overduePaymentCount: paymentRecords.filter(
+      (payment) => payment.status === "overdue"
+    ).length,
+    pendingPaymentCount: paymentRecords.filter(
+      (payment) => payment.status === "pending"
+    ).length,
+    supportStats: supportTicketStats,
+    suspendedSchoolCount,
+  });
+  const recentStudents = (dashboardData?.students.recent || []).map(
+    (student, index: number) => {
+      const colors = [
+        "bg-blue-100 text-blue-600",
+        "bg-green-100 text-green-600",
+        "bg-purple-100 text-purple-600",
+      ];
+      const initials = `${student.first_name?.charAt(0) || "S"}${
+        student.surname?.charAt(0) || "S"
+      }`.toUpperCase();
+
+      return {
+        id: student.id,
+        name: `${student.first_name} ${student.surname}`,
+        initials,
+        timestamp: new Date(student.created_at).toLocaleDateString(),
+        color: colors[index % colors.length],
+      };
     }
-  }, []);
+  );
+  const systemStats = [
+    {
+      label: "Platform Users",
+      value: String(dashboardData?.users.totalCount || 0),
+      description: `${dashboardData?.users.trend.percentageChange || 0}% vs previous period`,
+    },
+    {
+      label: "Billing Learners",
+      value: String(billingLearners.length),
+      description: "Live learner records linked to school billing",
+    },
+    {
+      label: "Support Tickets",
+      value: String(supportTickets.length),
+      description: "Current desktop support ticket records",
+    },
+    {
+      label: "Payment Records",
+      value: String(paymentRecords.length),
+      description: "Live desktop payment accounts in scope",
+    },
+  ];
 
   useEffect(() => {
     const fetchDashboardData = async () => {
       try {
-        setLoading(true);
-        const [
-          usersResponse,
-          userTrendData,
-          schoolsResponse,
-          paymentsData,
-          schoolTrendData,
-          paymentTrendData,
-          recentStudentsData,
-          topSchoolsData,
-          appStats,
-        ] = await Promise.all([
-          getAllUsers(),
-          getUserTrend(),
-          getAllSchools(),
-          getPaymentStatistics(),
-          getSchoolTrend(),
-          getPaymentTrend(),
-          getRecentStudents(),
-          getTopSchools(),
-          getApplicationStats(),
-        ]);
-        setTotalUsersCount(usersResponse.count || 0);
-        setUserTrend(userTrendData.percentageChange || 0);
-        setTotalSchools(schoolsResponse.count || 0);
-        setSchoolsTrend(schoolTrendData.percentageChange || 0);
-        setTotalPaymentsAmount(paymentsData.total_amount_paid || 0);
-        setPaymentsTrend(paymentTrendData.percentageChange || 0);
-
-        // Calculate payment status data from statistics
-        const totalPayments =
-          (paymentsData.up_to_date_count || 0) +
-          (paymentsData.pending_count || 0) +
-          (paymentsData.overdue_count || 0);
-        const paidPercentage =
-          totalPayments > 0
-            ? Math.round(
-                ((paymentsData.up_to_date_count || 0) / totalPayments) * 100
-              )
-            : 0;
-        const pendingPercentage =
-          totalPayments > 0
-            ? Math.round(
-                ((paymentsData.pending_count || 0) / totalPayments) * 100
-              )
-            : 0;
-        const overduePercentage =
-          totalPayments > 0
-            ? Math.round(
-                ((paymentsData.overdue_count || 0) / totalPayments) * 100
-              )
-            : 0;
-
-        setPaymentStatusData([
-          {
-            status: "Paid",
-            count: paymentsData.up_to_date_count || 0,
-            percentage: paidPercentage,
-            color: "#22c55e",
-          },
-          {
-            status: "Pending",
-            count: paymentsData.pending_count || 0,
-            percentage: pendingPercentage,
-            color: "#eab308",
-          },
-          {
-            status: "Overdue",
-            count: paymentsData.overdue_count || 0,
-            percentage: overduePercentage,
-            color: "#ef4444",
-          },
-        ]);
-
-        // Format recent students data
-        const formattedRecentUsers = (recentStudentsData || []).map(
-          (student: any, index: number) => {
-            const colors = [
-              "bg-blue-100 text-blue-600",
-              "bg-green-100 text-green-600",
-              "bg-purple-100 text-purple-600",
-            ];
-            const initials = `${student.first_name?.charAt(0) || "S"}${
-              student.surname?.charAt(0) || "S"
-            }`.toUpperCase();
-            return {
-              id: student.id,
-              name: `${student.first_name} ${student.surname}`,
-              initials,
-              timestamp: new Date(student.created_at).toLocaleDateString(),
-              color: colors[index % colors.length],
-            };
-          }
-        );
-        setRecentUsers(formattedRecentUsers);
-
-        // Format top schools (grades) data
-        const formattedTopSchools = (topSchoolsData || []).map(
-          (school: any, index: number) => {
-            const colors = [
-              "text-blue-600 bg-blue-50",
-              "text-green-600 bg-green-50",
-              "text-purple-600 bg-purple-50",
-            ];
-            return {
-              name: `Grade ${school.grade}`,
-              userCount: school.count,
-              color: colors[index % colors.length],
-            };
-          }
-        );
-        setTopSchools(formattedTopSchools);
-
-        // Format system stats
-        const stats = [
-          {
-            label: "Total Applications",
-            value: (appStats?.total_applications || 0).toString(),
-            description: "Submitted and in progress",
-          },
-          {
-            label: "Total Students",
-            value: (appStats?.total_students || 0).toString(),
-            description: "Enrolled in system",
-          },
-          {
-            label: "Completed",
-            value: (appStats?.completed_count || 0).toString(),
-            description: "Applications processed",
-          },
-        ];
-        setSystemStats(stats);
+        const liveDashboardData = await getDashboardData();
+        setDashboardData(liveDashboardData);
       } catch (error) {
         console.error("Failed to fetch dashboard data:", error);
-        setTotalUsersCount(0);
-        setUserTrend(0);
-        setTotalSchools(0);
-        setSchoolsTrend(0);
-        setTotalPaymentsAmount(0);
-        setPaymentsTrend(0);
-        setPaymentStatusData([
-          { status: "Paid", count: 0, percentage: 0, color: "#22c55e" },
-          { status: "Pending", count: 0, percentage: 0, color: "#eab308" },
-          { status: "Overdue", count: 0, percentage: 0, color: "#ef4444" },
-        ]);
-        setRecentUsers([]);
-        setTopSchools([]);
-        setSystemStats([]);
-      } finally {
-        setLoading(false);
       }
     };
 
-    fetchDashboardData();
+    void fetchDashboardData();
+    const refreshInterval = window.setInterval(() => {
+      void fetchDashboardData();
+    }, 60000);
+
+    return () => {
+      window.clearInterval(refreshInterval);
+    };
   }, []);
 
-  const handleLogout = () => {
-    localStorage.clear();
-    navigate("/login");
+  const handleLogout = async () => {
+    await clearAuthSession();
+    navigate("/login", { replace: true });
   };
 
   const currentNavLabel =
     navigationItems.find((item) => item.id === activeNav)?.label || "Dashboard";
+  const currentNavDescription =
+    navigationDescriptions[activeNav] ||
+    "Leadership-level visibility across the platform.";
 
   return (
-    <div className="min-h-screen flex bg-[#F8FAFC] font-sans text-slate-900">
+    <div className="min-h-screen flex page-shell text-slate-900">
       {/* Desktop Sidebar */}
       <Sidebar
         navigationItems={navigationItems}
@@ -358,52 +339,147 @@ export default function Dashboard() {
         {/* Header */}
         <Header
           title={currentNavLabel}
+          subtitle={currentNavDescription}
           user={user}
+          notifications={headerNotifications}
           onMenuClick={() => setMobileMenuOpen(true)}
-          onLogout={handleLogout}
+          onNotificationNavigate={(target) => setActiveNav(target)}
+          onLogout={() => {
+            void handleLogout();
+          }}
         />
 
         {/* Main Content */}
-        <main className="p-4 overflow-y-auto flex-1">
-          <div className="max-w-5xl mx-auto">
+        <main className="flex-1 overflow-y-auto px-4 py-5 md:px-6 md:py-6 xl:px-8 xl:py-8">
+          <div className="mx-auto max-w-[1480px]">
             {activeNav === "overview" && (
-              <>
-                {/* Welcome Section */}
-                <header className="mb-8">
-                  <h1 className="text-3xl font-bold text-slate-900 mb-2">
-                    Welcome back!
-                  </h1>
-                  <p className="text-slate-500">
-                    Here's what's happening with your dashboard today.
-                  </p>
+              <div className="space-y-8">
+                <header className="surface-card p-6 md:p-8">
+                  <div className="section-intro">
+                    <div>
+                      <span className="eyebrow-label">Executive Summary</span>
+                      <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950 md:text-[2.1rem]">
+                        Platform overview
+                      </h1>
+                      <p className="mt-3 section-copy md:text-[15px]">
+                        Growth, revenue, adoption, and operational priorities in
+                        one consolidated management view.
+                      </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 xl:min-w-[24rem]">
+                      <div className="surface-panel px-4 py-4">
+                        <p className="eyebrow-label">Refresh cadence</p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          Every 60 seconds
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Payments, support, and school summaries stay current.
+                        </p>
+                      </div>
+                      <div className="surface-panel px-4 py-4">
+                        <p className="eyebrow-label">Focus</p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          Management view
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          High-level summaries first, workflows second.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                 </header>
 
-                {/* Key Metrics */}
-                <MetricsGrid
-                  metrics={getMetricsData(
-                    totalUsersCount,
-                    userTrend,
-                    totalSchools,
-                    schoolsTrend,
-                    totalPaymentsAmount,
-                    paymentsTrend
-                  )}
-                />
+                <section className="space-y-4">
+                  <div>
+                    <span className="eyebrow-label">Key Metrics</span>
+                    <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+                      Platform snapshot
+                    </h2>
+                    <p className="mt-2 section-copy">
+                      School growth, onboarding movement, and collections at a
+                      glance.
+                    </p>
+                  </div>
+                  <MetricsGrid
+                    metrics={getMetricsData({
+                      totalSchoolsCount: totalTrackedSchools,
+                      onboardingMetrics,
+                      collectionActivity,
+                    })}
+                  />
+                </section>
 
-                {/* Activity Cards */}
-                <ActivityCards
-                  recentUsers={recentUsers}
-                  paymentStatus={paymentStatusData}
-                  topSchools={topSchools}
-                />
+                <section className="space-y-4">
+                  <div>
+                    <span className="eyebrow-label">Operations</span>
+                    <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+                      Service health and priorities
+                    </h2>
+                    <p className="mt-2 section-copy">
+                      Customer experience, current alerts, and the highest-value
+                      actions for today.
+                    </p>
+                  </div>
+                  <OperationalOverview
+                    satisfaction={customerSatisfaction}
+                    alerts={alerts}
+                    attentionItems={attentionItems}
+                    onNavigate={(target) => setActiveNav(target)}
+                  />
+                </section>
 
-                {/* System Stats */}
-                <SystemStats stats={systemStats} />
-              </>
+                <section className="space-y-4">
+                  <div>
+                    <span className="eyebrow-label">Performance</span>
+                    <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+                      Revenue and adoption context
+                    </h2>
+                    <p className="mt-2 section-copy">
+                      Financial activity and product usage context in a focused
+                      summary.
+                    </p>
+                  </div>
+                  <ActivityCards
+                    recentStudents={recentStudents}
+                    collectionActivity={collectionActivity}
+                    productAdoption={productAdoption}
+                  />
+                </section>
+
+                <section className="space-y-4">
+                  <div>
+                    <span className="eyebrow-label">Data Health</span>
+                    <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+                      Record coverage
+                    </h2>
+                    <p className="mt-2 section-copy">
+                      Live record totals to help validate current dashboard
+                      coverage at a glance.
+                    </p>
+                  </div>
+                  <SystemStats stats={systemStats} />
+                </section>
+              </div>
+            )}
+
+            {activeNav === "schools" && (
+              <SchoolManagementHub initialProfiles={schoolProfiles} />
+            )}
+
+            {activeNav === "task-management" && (
+              <TaskManagementHub metrics={taskManagementMetrics} />
+            )}
+
+            {activeNav === "support" && (
+              <SupportOverview
+                ticketStats={supportTicketStats}
+                tickets={supportTickets}
+                userRole={user?.role}
+              />
             )}
 
             {activeNav === "settings" && !user && (
-              <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center">
+              <div className="surface-card p-8 text-center">
                 <p className="text-slate-600">Not authenticated</p>
               </div>
             )}
@@ -413,7 +489,7 @@ export default function Dashboard() {
             )}
 
             {activeNav === "settings" && user && user?.role !== "admin" && (
-              <div className="bg-white p-8 rounded-2xl border border-slate-200">
+              <div className="surface-card p-8">
                 <div className="text-center">
                   <p className="text-slate-600 mb-4">
                     Settings are only available for admin users.
@@ -426,11 +502,11 @@ export default function Dashboard() {
             )}
 
             {activeNav === "finance" && user?.role === "admin" && (
-              <PaymentManagement />
+              <FinanceHub metrics={financeMetrics} />
             )}
 
             {activeNav === "finance" && user?.role !== "admin" && (
-              <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center">
+              <div className="surface-card p-8 text-center">
                 <p className="text-slate-600">
                   Finance is only available for admin users.
                 </p>

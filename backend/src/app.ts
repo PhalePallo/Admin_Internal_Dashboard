@@ -8,22 +8,56 @@ import paymentRoutes from "./routes/paymentRoutes.js";
 import schoolRoutes from "./routes/schoolRoutes.js";
 import supportRoutes from "./routes/supportRoutes.js";
 import applicationRoutes from "./routes/applicationRoutes.js";
+import dashboardRoutes from "./routes/dashboardRoutes.js";
 import { errorHandler, asyncHandler } from "./middlewares/errorHandler.js";
 import { requestLogger, errorLogger } from "./middlewares/logger.js";
-import { apiRateLimiter, authRateLimiter } from "./middlewares/rateLimiter.js";
-import {
-  securityHeaders,
-  sanitizeRequestBody,
-} from "./middlewares/security.js";
+import { apiRateLimiter } from "./middlewares/rateLimiter.js";
+import { securityHeaders } from "./middlewares/security.js";
 
 const app: Express = express();
+const defaultAllowedOrigins = [
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:1420",
+  "http://127.0.0.1:1420",
+  "tauri://localhost",
+  "https://tauri.localhost",
+];
+const configuredOrigins = (process.env.FRONTEND_URL || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const allowedOrigins = new Set([...defaultAllowedOrigins, ...configuredOrigins]);
+const hasConfiguredOrigins = configuredOrigins.length > 0;
 
 // ============ SECURITY MIDDLEWARE ============
 // Must be early in the stack
 app.use(securityHeaders);
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL || "http://localhost:5173",
+    origin: (origin, callback) => {
+      // Allow server-to-server requests, curl, and desktop app contexts without an Origin header.
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+
+      // When no frontend origins are configured, reflect the request origin so
+      // local previews and same-origin deployments do not get blocked by a
+      // development-only localhost list. In production, set FRONTEND_URL to
+      // explicitly constrain allowed origins.
+      if (!hasConfiguredOrigins) {
+        callback(null, true);
+        return;
+      }
+
+      if (allowedOrigins.has(origin)) {
+        callback(null, true);
+        return;
+      }
+
+      callback(new Error(`Origin ${origin} is not allowed by CORS`));
+    },
     credentials: true,
     optionsSuccessStatus: 200,
   })
@@ -35,9 +69,6 @@ app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
 // ============ LOGGING MIDDLEWARE ============
 app.use(requestLogger);
-
-// ============ INPUT SANITIZATION ============
-app.use(sanitizeRequestBody);
 
 // ============ RATE LIMITING ============
 app.use(apiRateLimiter); // General API rate limiter
@@ -52,8 +83,7 @@ app.get("/health", (req: Request, res: Response) => {
 });
 
 // ============ API ROUTES ============
-// Auth routes with stricter rate limiting
-app.use("/api/auth", authRateLimiter, authRoutes);
+app.use("/api/auth", authRoutes);
 
 // User routes (admin only)
 app.use("/api/users", userRoutes);
@@ -72,6 +102,9 @@ app.use("/api/support", supportRoutes);
 
 // Application routes (mobile database)
 app.use("/api/applications", applicationRoutes);
+
+// Dashboard route (aggregated live data)
+app.use("/api/dashboard", dashboardRoutes);
 
 // ============ 404 HANDLER ============
 app.use((req: Request, res: Response) => {

@@ -12,7 +12,9 @@ import {
   getSupportTicketWithDetails,
   getOpenSupportTickets,
   getSupportTicketStatistics,
+  updateSupportTicketStatus,
 } from "../models/supportModel.js";
+import type { SupportTicketStatus } from "../types/support.js";
 
 interface SupportRequest extends Request {
   user?: any;
@@ -305,6 +307,51 @@ export const getSupportTicketStatisticsController = async (
     res.json({
       message: "Support ticket statistics retrieved successfully",
       data: stats,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Update the status of a support ticket.
+ */
+export const updateSupportTicketStatusController = async (
+  req: SupportRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { ticketId } = req.params;
+    const { status } = req.body as { status?: SupportTicketStatus };
+    const validStatuses: SupportTicketStatus[] = [
+      "Open",
+      "Pending",
+      "Resolved",
+      "Closed",
+    ];
+
+    if (!status || !validStatuses.includes(status)) {
+      const err = new Error(
+        "Invalid status. Must be: Open, Pending, Resolved, or Closed"
+      ) as Error & { status?: number };
+      err.status = 400;
+      throw err;
+    }
+
+    const ticket = await updateSupportTicketStatus(ticketId, status, req.user?.id);
+
+    if (!ticket) {
+      const err = new Error("Support ticket not found") as Error & {
+        status?: number;
+      };
+      err.status = 404;
+      throw err;
+    }
+
+    res.json({
+      message: "Support ticket status updated successfully",
+      data: ticket,
     });
   } catch (error) {
     next(error);

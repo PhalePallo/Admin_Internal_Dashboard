@@ -6,6 +6,7 @@ interface NavigationItem {
   label: string;
   icon: React.ElementType;
   roles: string[];
+  group?: string;
 }
 
 interface MobileSidebarProps {
@@ -27,54 +28,85 @@ export default function MobileSidebar({
 }: MobileSidebarProps) {
   if (!isOpen) return null;
 
+  const visibleItems = navigationItems.filter(
+    (item) => !userRole || item.roles.includes(userRole)
+  );
+  const groupedItems = visibleItems.reduce<
+    Array<{ group: string; items: NavigationItem[] }>
+  >((accumulator, item) => {
+    const group = item.group || "Workspace";
+    const existingGroup = accumulator.find((entry) => entry.group === group);
+
+    if (existingGroup) {
+      existingGroup.items.push(item);
+    } else {
+      accumulator.push({ group, items: [item] });
+    }
+
+    return accumulator;
+  }, []);
+
   return (
     <>
-      {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/50 md:hidden z-40"
+        className="fixed inset-0 z-40 bg-slate-950/30 backdrop-blur-sm md:hidden"
         onClick={onClose}
       />
-      {/* Mobile Sidebar */}
-      <aside className="fixed left-0 top-0 h-screen w-72 bg-white border-r border-slate-200 z-50 overflow-y-auto flex flex-col">
-        <div className="h-20 flex items-center justify-between px-6 mb-4">
+      <aside className="fixed left-0 top-0 z-50 flex h-screen w-72 flex-col overflow-y-auto border-r border-white/70 bg-white/86 backdrop-blur-2xl">
+        <div className="flex h-[84px] items-center justify-between px-5">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 bg-white rounded-xl flex items-center justify-center shadow-md border border-slate-200">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200/80 bg-white shadow-sm">
               <img src={logo} alt="logo" className="w-5" />
             </div>
-            <span className="font-bold text-xl tracking-tight">Knit</span>
+            <div>
+              <span className="block text-[1.05rem] font-semibold tracking-tight text-slate-950">
+                Knit
+              </span>
+              <span className="text-xs text-slate-400">Management Console</span>
+            </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 hover:bg-slate-100 rounded-lg"
+            className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200/80 bg-white/92 text-slate-500 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-700"
           >
-            <X size={20} />
+            <X size={18} />
           </button>
         </div>
 
-        <nav className="flex-1 px-4 space-y-1.5">
-          {navigationItems
-            .filter((item) => !userRole || item.roles.includes(userRole))
-            .map((item) => {
-              const Icon = item.icon;
-              const isActive = activeNav === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    onNavChange(item.id);
-                    onClose();
-                  }}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg font-medium transition-all ${
-                    isActive
-                      ? "bg-indigo-50 text-indigo-600 shadow-sm"
-                      : "text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  <Icon size={20} strokeWidth={2} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
+        <nav className="flex-1 overflow-y-auto px-4 pb-5">
+          {groupedItems.map((group) => (
+            <div key={group.group} className="mb-6">
+              <p className="nav-group-label">{group.group}</p>
+              <div className="space-y-1.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeNav === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        onNavChange(item.id);
+                        onClose();
+                      }}
+                      className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium transition-all ${
+                        isActive
+                          ? "border border-slate-200/85 bg-white text-slate-950 shadow-[0_14px_28px_-22px_rgba(15,23,42,0.32)]"
+                          : "text-slate-600 hover:bg-white/80 hover:text-slate-900"
+                      }`}
+                      aria-current={isActive ? "page" : undefined}
+                    >
+                      <Icon
+                        size={18}
+                        strokeWidth={2}
+                        className={isActive ? "text-slate-900" : "text-slate-400"}
+                      />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
       </aside>
     </>

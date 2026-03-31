@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const { SUPABASE_URL, SUPABASE_KEY, SUPABASE_SERVICE_ROLE_KEY } = process.env;
+const hasSupabaseServiceRole = Boolean(SUPABASE_SERVICE_ROLE_KEY);
 
 // Check for missing Supabase credentials
 if (!SUPABASE_URL || !SUPABASE_KEY) {
@@ -15,11 +16,18 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
 // Create Supabase client for authentication (anon key)
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
+// Create a fresh auth client for request-scoped auth flows like password recovery.
+const createSupabaseAuthClient = () => createClient(SUPABASE_URL, SUPABASE_KEY);
+
 // Create Supabase admin client for database operations (service role key)
 // Falls back to regular client if service role key is not available
 const supabaseAdmin = SUPABASE_SERVICE_ROLE_KEY
   ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
   : supabase;
 
-export { supabase, supabaseAdmin };
-
+export {
+  supabase,
+  supabaseAdmin,
+  createSupabaseAuthClient,
+  hasSupabaseServiceRole,
+};

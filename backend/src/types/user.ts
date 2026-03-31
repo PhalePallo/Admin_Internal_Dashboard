@@ -12,7 +12,6 @@ export interface User {
 
 export interface CreateUserData {
   email: string;
-  password_hash?: string;
   role?: "admin" | "sales" | "ops";
 }
 
@@ -31,6 +30,28 @@ export interface RegisterRequest {
   email: string;
   password: string;
   role?: "admin" | "sales" | "ops";
+}
+
+export interface InviteUserRequest {
+  email: string;
+  role?: "admin" | "sales" | "ops";
+}
+
+export interface AcceptInviteRequest {
+  accessToken?: string;
+  refreshToken?: string;
+  password?: string;
+}
+
+export interface PendingUserInvitation {
+  id: string;
+  email: string;
+  role: "admin" | "sales" | "ops";
+  invited_at: string | null;
+  created_at: string;
+  confirmation_sent_at?: string | null;
+  last_sign_in_at?: string | null;
+  has_profile: boolean;
 }
 
 export interface AuthResponse {

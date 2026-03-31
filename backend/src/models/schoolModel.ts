@@ -1,18 +1,134 @@
 import { supabaseDesktop } from "../utils/dbDesktop.js";
 import { School, SchoolStats } from "../types/school.js";
 
+type RawSchoolRow = Record<string, unknown>;
+
+const KNOWN_SCHOOL_TABLES = ["schools", "Schools"] as const;
+
+const isStatus = (value: string): value is School["status"] =>
+  value === "trial" || value === "active" || value === "suspended";
+
+const getString = (...values: unknown[]) => {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+
+  return null;
+};
+
+const getNumber = (...values: unknown[]) => {
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return value;
+    }
+
+    if (typeof value === "string" && value.trim().length > 0) {
+      const parsed = Number(value);
+      if (Number.isFinite(parsed)) {
+        return parsed;
+      }
+    }
+  }
+
+  return null;
+};
+
+const buildSchoolCode = (name: string, id: string) => {
+  const compactName = name
+    .replace(/[^a-z0-9]+/gi, " ")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 3)
+    .map((part) => part.slice(0, 3).toUpperCase())
+    .join("-");
+
+  return compactName.length > 0 ? compactName : `SCH-${id}`;
+};
+
+const normalizeSchool = (row: RawSchoolRow): School => {
+  const id = String(
+    getString(row.id, row.school_id, row.schoolId) ??
+      getNumber(row.id, row.school_id, row.schoolId) ??
+      ""
+  );
+  const name =
+    getString(row.name, row.schoolName, row.school_name) || "Unnamed school";
+  const code =
+    getString(row.code, row.schoolCode, row.school_code) ||
+    buildSchoolCode(name, id);
+  const statusCandidate = getString(row.status, row.schoolStatus, row.school_status);
+  const status = statusCandidate && isStatus(statusCandidate) ? statusCandidate : "active";
+  const createdAt =
+    getString(row.created_at, row.createdAt, row.updated_at, row.updatedAt) ||
+    new Date(0).toISOString();
+  const updatedAt =
+    getString(row.updated_at, row.updatedAt, row.created_at, row.createdAt) ||
+    createdAt;
+
+  return {
+    id,
+    name,
+    code,
+    trial_days: getNumber(row.trial_days, row.trialDays) || 0,
+    trial_starts_at:
+      getString(row.trial_starts_at, row.trialStartsAt) || null,
+    trial_ends_at: getString(row.trial_ends_at, row.trialEndsAt) || null,
+    status,
+    created_at: createdAt,
+    updated_at: updatedAt,
+    auth_user_id:
+      getString(row.auth_user_id, row.authUserId, row.admin_user_id) || null,
+    admin_name: getString(row.admin_name, row.adminName),
+    admin_email: getString(row.admin_email, row.adminEmail),
+  };
+};
+
+const sortSchools = (schools: School[]) =>
+  [...schools].sort(
+    (left, right) =>
+      new Date(right.updated_at || right.created_at).getTime() -
+      new Date(left.updated_at || left.created_at).getTime()
+  );
+
+const fetchRawSchools = async (): Promise<RawSchoolRow[]> => {
+  let lastError: unknown = null;
+
+  for (const tableName of KNOWN_SCHOOL_TABLES) {
+    try {
+      const { data, error } = await supabaseDesktop.from(tableName).select("*");
+
+      if (error) {
+        lastError = error;
+        continue;
+      }
+
+      return (data as RawSchoolRow[]) || [];
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  if (lastError) {
+    console.error("Error fetching schools:", lastError);
+    throw lastError;
+  }
+
+  return [];
+};
+
+const getNormalizedSchools = async (): Promise<School[]> => {
+  const rawSchools = await fetchRawSchools();
+  return sortSchools(rawSchools.map(normalizeSchool));
+};
+
 /**
  * Get all schools
  */
 export const getAllSchools = async (): Promise<School[]> => {
   try {
-    const { data, error } = await supabaseDesktop
-      .from("schools")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error) throw error;
-    return (data as School[]) || [];
+    return await getNormalizedSchools();
   } catch (error) {
     console.error("Error fetching schools:", error);
     throw error;
@@ -26,14 +142,8 @@ export const getSchoolById = async (
   schoolId: string
 ): Promise<School | null> => {
   try {
-    const { data, error } = await supabaseDesktop
-      .from("schools")
-      .select("*")
-      .eq("id", schoolId)
-      .single();
-
-    if (error && error.code !== "PGRST116") throw error;
-    return (data as School) || null;
+    const schools = await getNormalizedSchools();
+    return schools.find((school) => school.id === schoolId) || null;
   } catch (error) {
     console.error(`Error fetching school ${schoolId}:`, error);
     throw error;
@@ -45,14 +155,13 @@ export const getSchoolById = async (
  */
 export const getSchoolByCode = async (code: string): Promise<School | null> => {
   try {
-    const { data, error } = await supabaseDesktop
-      .from("schools")
-      .select("*")
-      .eq("code", code)
-      .single();
+    const schools = await getNormalizedSchools();
+    const normalizedCode = code.trim().toLowerCase();
 
-    if (error && error.code !== "PGRST116") throw error;
-    return (data as School) || null;
+    return (
+      schools.find((school) => school.code.trim().toLowerCase() === normalizedCode) ||
+      null
+    );
   } catch (error) {
     console.error(`Error fetching school with code ${code}:`, error);
     throw error;
@@ -66,14 +175,8 @@ export const getSchoolsByStatus = async (
   status: "trial" | "active" | "suspended"
 ): Promise<School[]> => {
   try {
-    const { data, error } = await supabaseDesktop
-      .from("schools")
-      .select("*")
-      .eq("status", status)
-      .order("created_at", { ascending: false });
-
-    if (error) throw error;
-    return (data as School[]) || [];
+    const schools = await getNormalizedSchools();
+    return schools.filter((school) => school.status === status);
   } catch (error) {
     console.error(`Error fetching schools with status ${status}:`, error);
     throw error;
@@ -85,14 +188,14 @@ export const getSchoolsByStatus = async (
  */
 export const getTrialSchools = async (): Promise<School[]> => {
   try {
-    const { data, error } = await supabaseDesktop
-      .from("schools")
-      .select("*")
-      .eq("status", "trial")
-      .order("trial_ends_at", { ascending: true });
-
-    if (error) throw error;
-    return (data as School[]) || [];
+    const schools = await getNormalizedSchools();
+    return schools
+      .filter((school) => school.status === "trial")
+      .sort(
+        (left, right) =>
+          new Date(left.trial_ends_at || left.updated_at).getTime() -
+          new Date(right.trial_ends_at || right.updated_at).getTime()
+      );
   } catch (error) {
     console.error("Error fetching trial schools:", error);
     throw error;
@@ -109,18 +212,15 @@ export const getSchoolWithStats = async (
     const school = await getSchoolById(schoolId);
     if (!school) return null;
 
-    // Get student count
     const { count: studentCount } = await supabaseDesktop
       .from("billing_learners")
       .select("*", { count: "exact", head: true })
       .eq("school_id", schoolId);
 
-    // Get payment count
     const { count: paymentCount } = await supabaseDesktop
       .from("payments")
       .select("*", { count: "exact", head: true });
 
-    // Get active debit orders count
     const { count: debitOrderCount } = await supabaseDesktop
       .from("debit_orders")
       .select("*", { count: "exact", head: true })
@@ -156,6 +256,7 @@ export const getAllSchoolsWithStats = async (): Promise<SchoolStats[]> => {
     throw error;
   }
 };
+
 /**
  * Get school growth trend (current vs previous month)
  */
@@ -165,6 +266,10 @@ export const getSchoolGrowthTrend = async (): Promise<{
   percentageChange: number;
 }> => {
   try {
+    const schools = await getAllSchools();
+    const schoolsWithTimestamps = schools.filter(
+      (school) => school.created_at !== new Date(0).toISOString()
+    );
     const now = new Date();
     const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const previousMonthStart = new Date(
@@ -174,27 +279,14 @@ export const getSchoolGrowthTrend = async (): Promise<{
     );
     const previousMonthEnd = new Date(now.getFullYear(), now.getMonth(), 1);
 
-    // Get current month schools
-    const { data: currentData, error: currentError } = await supabaseDesktop
-      .from("schools")
-      .select("*", { count: "exact", head: true })
-      .gte("created_at", currentMonthStart.toISOString());
+    const currentCount = schoolsWithTimestamps.filter(
+      (school) => new Date(school.created_at) >= currentMonthStart
+    ).length;
+    const previousCount = schoolsWithTimestamps.filter((school) => {
+      const createdAt = new Date(school.created_at);
+      return createdAt >= previousMonthStart && createdAt < previousMonthEnd;
+    }).length;
 
-    if (currentError) throw currentError;
-
-    // Get previous month schools
-    const { data: previousData, error: previousError } = await supabaseDesktop
-      .from("schools")
-      .select("*", { count: "exact", head: true })
-      .gte("created_at", previousMonthStart.toISOString())
-      .lt("created_at", previousMonthEnd.toISOString());
-
-    if (previousError) throw previousError;
-
-    const currentCount = currentData?.length || 0;
-    const previousCount = previousData?.length || 0;
-
-    // Calculate percentage change
     const percentageChange =
       previousCount > 0
         ? ((currentCount - previousCount) / previousCount) * 100

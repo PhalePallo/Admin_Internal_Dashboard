@@ -30,17 +30,17 @@ const router = Router();
 /**
  * GET /api/students - Get all students (mobile)
  */
-router.get("/", getAllStudents);
+router.get("/", verifyToken, asyncHandler(getAllStudents));
 
 /**
  * GET /api/students/search?query=... - Search students
  */
-router.get("/search", searchStudents);
+router.get("/search", verifyToken, asyncHandler(searchStudents));
 
 /**
  * GET /api/students/grade/:grade - Get students by grade (mobile)
  */
-router.get("/grade/:grade", getStudentsByGrade);
+router.get("/grade/:grade", verifyToken, asyncHandler(getStudentsByGrade));
 
 /**
  * GET /api/students/recent - Get recent students
@@ -55,22 +55,26 @@ router.get("/by-grade", verifyToken, asyncHandler(getStudentsByGradeCount));
 /**
  * GET /api/students/application/:applicationId - Get students by application ID
  */
-router.get("/application/:applicationId", getStudentsByApplicationId);
+router.get(
+  "/application/:applicationId",
+  verifyToken,
+  asyncHandler(getStudentsByApplicationId)
+);
 
 /**
  * GET /api/students/user/:userId - Get students by user ID
  */
-router.get("/user/:userId", getStudentsByUserId);
+router.get("/user/:userId", verifyToken, asyncHandler(getStudentsByUserId));
 
 /**
  * GET /api/students/:id - Get a single student by ID
  */
-router.get("/:id", getStudentById);
+router.get("/:id", verifyToken, asyncHandler(getStudentById));
 
 /**
  * POST /api/students - Create a new student
  */
-router.post("/", createStudent);
+router.post("/", verifyToken, asyncHandler(createStudent));
 
 // Desktop Database Routes - Billing
 /**
@@ -144,11 +148,11 @@ router.get(
 /**
  * PUT /api/students/:id - Update a student
  */
-router.put("/:id", updateStudent);
+router.put("/:id", verifyToken, asyncHandler(updateStudent));
 
 /**
  * DELETE /api/students/:id - Delete a student
  */
-router.delete("/:id", deleteStudent);
+router.delete("/:id", verifyToken, asyncHandler(deleteStudent));
 
 export default router;
