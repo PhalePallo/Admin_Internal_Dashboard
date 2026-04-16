@@ -12,7 +12,7 @@ interface User {
 
 interface HeaderProps {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   user: User | null;
   notifications: HeaderNotification[];
   onMenuClick: () => void;
@@ -86,9 +86,11 @@ export default function Header({
             <h2 className="text-lg font-semibold leading-none tracking-tight text-slate-950 md:text-[1.35rem]">
               {title}
             </h2>
-            <p className="mt-1 hidden text-sm text-slate-500 md:block">
-              {subtitle}
-            </p>
+            {subtitle ? (
+              <p className="mt-1 hidden text-sm text-slate-500 md:block">
+                {subtitle}
+              </p>
+            ) : null}
           </div>
         </div>
 

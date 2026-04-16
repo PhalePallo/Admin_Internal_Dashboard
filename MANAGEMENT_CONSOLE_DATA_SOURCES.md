@@ -13,15 +13,15 @@ This document classifies each management console screen by how its data is sourc
 ### Dashboard Overview
 
 - `Total Schools`: `Live`
-  Source: `desktop.schools`
+  Source: `directory.Schools` when `DIRECTORY_SUPABASE_*` is configured, otherwise `desktop.schools`
 - `Schools Onboarded`: `Live-derived`
-  Source: `desktop.schools.status`, `trial_starts_at`, `created_at`, `updated_at`
+  Source: current school workspace status and timestamps
 - `Schools in Pipeline`: `Live-derived`
-  Source: `desktop.schools.status`, `updated_at`
+  Source: current school workspace status and timestamps
 - `Collections & Payment Activity`: `Live-derived`
   Source: `desktop.payments`
 - `Recent Student Records`: `Live`
-  Source: `mobile.students`
+  Source: `directory.Students` when `DIRECTORY_SUPABASE_*` is configured, otherwise legacy fallback sources
 - `Product Adoption Signals`: `Inferred`
   Source: `desktop.payments`, `desktop.payment_activities`, `desktop.support_tickets`, `desktop.support_ticket_events`
 - `Customer Satisfaction Indicators`: `Live-derived`
@@ -36,7 +36,7 @@ This document classifies each management console screen by how its data is sourc
 ### Schools
 
 - `School Management Hub`: `Live-derived`
-  Source: `desktop.schools`, `desktop.billing_learners`, `desktop.payments`, `desktop.payment_activities`, `desktop.support_tickets`, `desktop.support_ticket_events`
+  Source: current school workspace records plus `desktop.billing_learners`, `desktop.payments`, `desktop.payment_activities`, `desktop.support_tickets`, `desktop.support_ticket_events`
 - `Derived risk score` and `health zone`: `Inferred`
   Source: weighted rules built from live payment, support, and activity signals
 

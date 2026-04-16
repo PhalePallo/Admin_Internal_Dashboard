@@ -58,7 +58,7 @@ export default function Sidebar({
         >
           <div className="flex items-center gap-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200/80 bg-white/92 shadow-sm">
-              <img src={logo} alt="logo" className="w-6" />
+              <img src={logo} alt="logo" className="h-7 w-7 object-contain" />
             </div>
             {sidebarOpen && (
               <div>

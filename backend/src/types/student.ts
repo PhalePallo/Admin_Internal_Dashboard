@@ -20,6 +20,14 @@ export interface Student {
   user_id?: string;
 }
 
+export interface RecentStudentRecord {
+  id: string;
+  first_name: string;
+  surname: string;
+  grade_applied_for?: string | null;
+  created_at?: string | null;
+}
+
 export interface BillingLearner {
   id: string;
   guardian_id: string | null;

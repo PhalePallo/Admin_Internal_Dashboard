@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { studentModel } from "../models/studentModel";
+import { studentModel } from "../models/studentModel.js";
 
 /**
  * Get all students

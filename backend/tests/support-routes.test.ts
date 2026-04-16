@@ -108,4 +108,6 @@ test("support ticket status updates validate the new status before touching Supa
     payload.error,
     "Invalid status. Must be: Open, Pending, Resolved, or Closed"
   );
+  assert.equal(typeof payload.requestId, "string");
+  assert.ok(response.headers.get("x-request-id"));
 });

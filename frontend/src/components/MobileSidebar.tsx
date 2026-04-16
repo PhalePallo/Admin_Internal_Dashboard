@@ -56,7 +56,7 @@ export default function MobileSidebar({
         <div className="flex h-[84px] items-center justify-between px-5">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-              <img src={logo} alt="logo" className="w-5" />
+              <img src={logo} alt="logo" className="h-7 w-7 object-contain" />
             </div>
             <div>
               <span className="block text-[1.05rem] font-semibold tracking-tight text-slate-950">

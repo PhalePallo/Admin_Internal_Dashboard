@@ -93,7 +93,7 @@ const defaultPayments: Payment[] = [
 export default function PaymentManagement({
   initialPayments = defaultPayments,
 }: PaymentManagementProps) {
-  const [payments, setPayments] = useState<Payment[]>(initialPayments);
+  const payments = initialPayments;
   const [searchTerm, setSearchTerm] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -139,10 +139,6 @@ export default function PaymentManagement({
       default:
         return "bg-slate-100 text-slate-700";
     }
-  };
-
-  const getStatusIcon = (status: string) => {
-    return status === "failed" ? "⚠️" : "✓";
   };
 
   return (

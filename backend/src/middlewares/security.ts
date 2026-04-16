@@ -48,7 +48,9 @@ export const csrfProtection = (
   const csrfToken = req.headers["x-csrf-token"] as string;
 
   if (!csrfToken) {
-    return res.status(403).json({ error: "CSRF token missing" });
+    return res
+      .status(403)
+      .json({ error: "CSRF token missing", requestId: req.requestId });
   }
 
   // In production, verify token against session store

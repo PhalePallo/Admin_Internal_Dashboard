@@ -1,5 +1,5 @@
 // backend/src/app.ts
-import express, { Express, Request, Response, NextFunction } from "express";
+import express, { Express, Request, Response } from "express";
 import cors from "cors";
 import authRoutes from "./routes/authRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
@@ -9,8 +9,9 @@ import schoolRoutes from "./routes/schoolRoutes.js";
 import supportRoutes from "./routes/supportRoutes.js";
 import applicationRoutes from "./routes/applicationRoutes.js";
 import dashboardRoutes from "./routes/dashboardRoutes.js";
-import { errorHandler, asyncHandler } from "./middlewares/errorHandler.js";
-import { requestLogger, errorLogger } from "./middlewares/logger.js";
+import aiForecastRoutes from "./routes/aiForecastRoutes.js";
+import { errorHandler } from "./middlewares/errorHandler.js";
+import { requestContext, requestLogger } from "./middlewares/logger.js";
 import { apiRateLimiter } from "./middlewares/rateLimiter.js";
 import { securityHeaders } from "./middlewares/security.js";
 
@@ -29,6 +30,8 @@ const configuredOrigins = (process.env.FRONTEND_URL || "")
   .filter(Boolean);
 const allowedOrigins = new Set([...defaultAllowedOrigins, ...configuredOrigins]);
 const hasConfiguredOrigins = configuredOrigins.length > 0;
+
+app.use(requestContext);
 
 // ============ SECURITY MIDDLEWARE ============
 // Must be early in the stack
@@ -60,6 +63,13 @@ app.use(
     },
     credentials: true,
     optionsSuccessStatus: 200,
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Request-Id",
+      "X-Client-Request-Id",
+    ],
+    exposedHeaders: ["X-Request-Id", "X-Client-Request-Id"],
   })
 );
 
@@ -106,18 +116,21 @@ app.use("/api/applications", applicationRoutes);
 // Dashboard route (aggregated live data)
 app.use("/api/dashboard", dashboardRoutes);
 
+// AI forecasting and decision support
+app.use("/api/ai", aiForecastRoutes);
+
 // ============ 404 HANDLER ============
 app.use((req: Request, res: Response) => {
   res.status(404).json({
     error: "Route not found",
     path: req.url,
     method: req.method,
+    requestId: req.requestId,
   });
 });
 
 // ============ ERROR HANDLING MIDDLEWARE ============
 // Must be last middleware in stack
-app.use(errorLogger);
 app.use(errorHandler);
 
 export default app;

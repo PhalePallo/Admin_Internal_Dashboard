@@ -9,36 +9,26 @@ import {
  * Get all payments
  */
 export const getAllPayments = async (): Promise<Payment[]> => {
-  try {
-    const { data, error } = await supabaseDesktop
-      .from("payments")
-      .select("*")
-      .order("created_at", { ascending: false });
+  const { data, error } = await supabaseDesktop
+    .from("payments")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-    if (error) throw error;
-    return (data as Payment[]) || [];
-  } catch (error) {
-    console.error("Error fetching payments:", error);
-    throw error;
-  }
+  if (error) throw error;
+  return (data as Payment[]) || [];
 };
 
 /**
  * Get all payment activities
  */
 export const getAllPaymentActivities = async (): Promise<PaymentActivity[]> => {
-  try {
-    const { data, error } = await supabaseDesktop
-      .from("payment_activities")
-      .select("*")
-      .order("created_at", { ascending: false });
+  const { data, error } = await supabaseDesktop
+    .from("payment_activities")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-    if (error) throw error;
-    return (data as PaymentActivity[]) || [];
-  } catch (error) {
-    console.error("Error fetching payment activities:", error);
-    throw error;
-  }
+  if (error) throw error;
+  return (data as PaymentActivity[]) || [];
 };
 
 /**

@@ -1,6 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import {
+  Activity,
+  BrainCircuit,
   LayoutDashboard,
   School,
   Briefcase,
@@ -10,6 +12,8 @@ import {
   Building2,
   DollarSign,
   ListTodo,
+  ShieldAlert,
+  TrendingUp,
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import MobileSidebar from "../components/MobileSidebar";
@@ -18,11 +22,17 @@ import MetricsGrid from "../components/MetricsGrid";
 import ActivityCards from "../components/ActivityCards";
 import SystemStats from "../components/SystemStats";
 import OperationalOverview from "../components/OperationalOverview";
+import AiForecastPanel from "../components/AiForecastPanel";
+import PortfolioAnalyticsSection from "../components/PortfolioAnalyticsSection";
 import SchoolManagementHub from "../components/SchoolManagementHub";
 import TaskManagementHub from "../components/TaskManagementHub";
 import SupportOverview from "../components/SupportOverview";
 import UserManagement from "../components/UserManagement";
 import FinanceHub from "../components/FinanceHub";
+import AiEffectivenessHub from "../components/AiEffectivenessHub";
+import AiRecommendationsHub from "../components/AiRecommendationsHub";
+import PortfolioBehavioralAnalyticsHub from "../components/PortfolioBehavioralAnalyticsHub";
+import DecisionSupportHub from "../components/DecisionSupportHub";
 import { clearAuthSession, getStoredUser } from "../utils/auth";
 import {
   getDashboardData,
@@ -44,12 +54,28 @@ import {
   buildSchoolManagementProfiles,
   buildTaskManagementMetrics,
 } from "../utils/managementHubs";
+import { buildAiPortfolioForecastContext } from "../utils/aiForecast";
+import {
+  buildAiEffectivenessDataset,
+  buildAiRecommendationsDataset,
+  buildDecisionSupportCases,
+  buildPortfolioBehavioralAnalyticsDataset,
+  createDefaultAiEffectivenessFilters,
+} from "../utils/reportingInsights";
 
 interface User {
   id: string;
   email: string;
   role: "admin" | "sales" | "ops";
 }
+
+type OverviewSectionId =
+  | "summary"
+  | "analytics"
+  | "operations"
+  | "performance"
+  | "data-health"
+  | "all";
 
 const navigationItems = [
   {
@@ -58,6 +84,34 @@ const navigationItems = [
     icon: LayoutDashboard,
     roles: ["admin", "sales", "ops"],
     group: "Executive",
+  },
+  {
+    id: "ai-effectiveness",
+    label: "AI Effectiveness",
+    icon: Activity,
+    roles: ["admin", "sales", "ops"],
+    group: "Insights",
+  },
+  {
+    id: "ai-recommendations",
+    label: "AI Recommendations",
+    icon: BrainCircuit,
+    roles: ["admin", "sales", "ops"],
+    group: "Insights",
+  },
+  {
+    id: "decision-support",
+    label: "Decision Support",
+    icon: ShieldAlert,
+    roles: ["admin", "sales", "ops"],
+    group: "Insights",
+  },
+  {
+    id: "portfolio-behavioral-analytics",
+    label: "Portfolio Behavioral Analytics",
+    icon: TrendingUp,
+    roles: ["admin", "sales", "ops"],
+    group: "Insights",
   },
   {
     id: "schools",
@@ -97,7 +151,15 @@ const navigationItems = [
 ];
 
 const navigationDescriptions: Record<string, string> = {
-  overview: "Executive summary of growth, revenue, service health, and risk.",
+  overview: "",
+  "ai-effectiveness":
+    "Modeled attribution, revenue impact, and ROI by AI action segment.",
+  "ai-recommendations":
+    "School-level AI recommendations and forecasted best outcomes across the portfolio.",
+  "decision-support":
+    "Scenario-based decision modeling for affordability and application risk.",
+  "portfolio-behavioral-analytics":
+    "Portfolio health, payment velocity, and churn risk across institutions.",
   schools: "School account health, onboarding movement, and operating context.",
   "task-management": "Queues, operational workload, and follow-up priorities.",
   support: "Support ticket visibility and real-time customer issue tracking.",
@@ -106,6 +168,49 @@ const navigationDescriptions: Record<string, string> = {
 };
 
 const KPI_TREND_WINDOW_DAYS = 30;
+const overviewSections: Array<{
+  id: OverviewSectionId;
+  label: string;
+  description: string;
+  icon: typeof LayoutDashboard;
+}> = [
+  {
+    id: "summary",
+    label: "Summary",
+    description: "KPIs",
+    icon: LayoutDashboard,
+  },
+  {
+    id: "analytics",
+    label: "Analytics",
+    description: "Forecasts",
+    icon: TrendingUp,
+  },
+  {
+    id: "operations",
+    label: "Operations",
+    description: "Alerts",
+    icon: ShieldAlert,
+  },
+  {
+    id: "performance",
+    label: "Performance",
+    description: "Revenue",
+    icon: CircleDollarSign,
+  },
+  {
+    id: "data-health",
+    label: "Data Health",
+    description: "Coverage",
+    icon: Briefcase,
+  },
+  {
+    id: "all",
+    label: "All Sections",
+    description: "Everything",
+    icon: Activity,
+  },
+];
 
 const getMetricsData = ({
   totalSchoolsCount,
@@ -119,7 +224,7 @@ const getMetricsData = ({
   {
     title: "Total Schools",
     value: totalSchoolsCount.toLocaleString(),
-    description: "School accounts from the current desktop Supabase workspace",
+    description: "Current workspace",
     icon: School,
     bgColor: "bg-blue-50",
     textColor: "text-blue-600",
@@ -127,7 +232,7 @@ const getMetricsData = ({
   {
     title: "Schools Onboarded",
     value: onboardingMetrics.completedCount.toString(),
-    description: `${onboardingMetrics.completedWindowCount} moved beyond trial in the last ${KPI_TREND_WINDOW_DAYS} days`,
+    description: `${onboardingMetrics.completedWindowCount} completed in ${KPI_TREND_WINDOW_DAYS} days`,
     icon: School,
     bgColor: "bg-green-50",
     textColor: "text-green-600",
@@ -136,7 +241,7 @@ const getMetricsData = ({
   {
     title: "Schools in Pipeline",
     value: onboardingMetrics.pipelineCount.toString(),
-    description: `${onboardingMetrics.inProgressCount} active trial schools • ${onboardingMetrics.stalledCount} stalled beyond 14 days`,
+    description: `${onboardingMetrics.inProgressCount} active • ${onboardingMetrics.stalledCount} stalled`,
     icon: Briefcase,
     bgColor: "bg-amber-50",
     textColor: "text-amber-600",
@@ -144,7 +249,7 @@ const getMetricsData = ({
   {
     title: "Collections This Month",
     value: collectionActivity.monthTotalLabel,
-    description: `Based on successful payments • ${collectionActivity.todayTotalLabel} today • ${collectionActivity.weekTotalLabel} last 7 days`,
+    description: `${collectionActivity.todayTotalLabel} today • ${collectionActivity.weekTotalLabel} week`,
     icon: DollarSign,
     bgColor: "bg-emerald-50",
     textColor: "text-emerald-600",
@@ -170,7 +275,14 @@ export default function Dashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeNav, setActiveNav] = useState("overview");
+  const [activeOverviewSection, setActiveOverviewSection] =
+    useState<OverviewSectionId>("summary");
+  const [aiEffectivenessFilters, setAiEffectivenessFilters] =
+    useState(createDefaultAiEffectivenessFilters);
   const [dashboardData, setDashboardData] = useState<DashboardDataResponse | null>(
+    null
+  );
+  const [lastDashboardRefreshAt, setLastDashboardRefreshAt] = useState<number | null>(
     null
   );
 
@@ -215,6 +327,39 @@ export default function Dashboard() {
     payments: paymentRecords,
     paymentActivities,
   });
+  const aiEffectivenessDataset = buildAiEffectivenessDataset({
+    schools,
+    payments: paymentRecords,
+    supportTickets,
+    schoolProfiles,
+    onboardingMetrics,
+    filters: aiEffectivenessFilters,
+  });
+  const portfolioBehavioralAnalytics = buildPortfolioBehavioralAnalyticsDataset({
+    schools,
+    billingLearners,
+    payments: paymentRecords,
+    supportTickets,
+  });
+  const aiRecommendationsDataset = buildAiRecommendationsDataset({
+    portfolioAnalytics: portfolioBehavioralAnalytics,
+  });
+  const decisionSupportCases = buildDecisionSupportCases({
+    recentStudents: dashboardData?.students.recent || [],
+    schools,
+    payments: paymentRecords,
+  });
+  const aiForecastContext = dashboardData
+    ? buildAiPortfolioForecastContext({
+        schools,
+        billingLearners,
+        payments: paymentRecords,
+        supportTickets,
+        supportTicketStats,
+        onboardingMetrics,
+        collectionActivity,
+      })
+    : null;
   const suspendedSchoolCount = schools.filter(
     (school) => school.status === "suspended"
   ).length;
@@ -248,12 +393,15 @@ export default function Dashboard() {
       const initials = `${student.first_name?.charAt(0) || "S"}${
         student.surname?.charAt(0) || "S"
       }`.toUpperCase();
+      const fullName = `${student.first_name || ""} ${student.surname || ""}`.trim();
 
       return {
         id: student.id,
-        name: `${student.first_name} ${student.surname}`,
+        name: fullName || "Student",
         initials,
-        timestamp: new Date(student.created_at).toLocaleDateString(),
+        timestamp: student.created_at
+          ? new Date(student.created_at).toLocaleDateString()
+          : "No date",
         color: colors[index % colors.length],
       };
     }
@@ -286,6 +434,7 @@ export default function Dashboard() {
       try {
         const liveDashboardData = await getDashboardData();
         setDashboardData(liveDashboardData);
+        setLastDashboardRefreshAt(Date.now());
       } catch (error) {
         console.error("Failed to fetch dashboard data:", error);
       }
@@ -309,8 +458,7 @@ export default function Dashboard() {
   const currentNavLabel =
     navigationItems.find((item) => item.id === activeNav)?.label || "Dashboard";
   const currentNavDescription =
-    navigationDescriptions[activeNav] ||
-    "Leadership-level visibility across the platform.";
+    navigationDescriptions[activeNav] || "";
 
   return (
     <div className="min-h-screen flex page-shell text-slate-900">
@@ -361,109 +509,204 @@ export default function Dashboard() {
                       <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950 md:text-[2.1rem]">
                         Platform overview
                       </h1>
-                      <p className="mt-3 section-copy md:text-[15px]">
-                        Growth, revenue, adoption, and operational priorities in
-                        one consolidated management view.
-                      </p>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2 xl:min-w-[24rem]">
                       <div className="surface-panel px-4 py-4">
-                        <p className="eyebrow-label">Refresh cadence</p>
+                        <p className="eyebrow-label">Refresh</p>
                         <p className="mt-2 text-sm font-semibold text-slate-900">
                           Every 60 seconds
                         </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Payments, support, and school summaries stay current.
-                        </p>
                       </div>
                       <div className="surface-panel px-4 py-4">
-                        <p className="eyebrow-label">Focus</p>
+                        <p className="eyebrow-label">View</p>
                         <p className="mt-2 text-sm font-semibold text-slate-900">
                           Management view
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          High-level summaries first, workflows second.
                         </p>
                       </div>
                     </div>
                   </div>
                 </header>
 
-                <section className="space-y-4">
-                  <div>
-                    <span className="eyebrow-label">Key Metrics</span>
-                    <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
-                      Platform snapshot
-                    </h2>
-                    <p className="mt-2 section-copy">
-                      School growth, onboarding movement, and collections at a
-                      glance.
-                    </p>
+                <section className="surface-card p-5 md:p-6">
+                  <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+                    <div>
+                      <span className="eyebrow-label">Dashboard Sections</span>
+                      <h2 className="mt-2 text-xl font-semibold tracking-tight text-slate-950">
+                        Focus the overview
+                      </h2>
+                    </div>
+                    <span className="surface-chip">
+                      Viewing {overviewSections.find((section) => section.id === activeOverviewSection)?.label}
+                    </span>
                   </div>
-                  <MetricsGrid
-                    metrics={getMetricsData({
-                      totalSchoolsCount: totalTrackedSchools,
-                      onboardingMetrics,
-                      collectionActivity,
+
+                  <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {overviewSections.map((section) => {
+                      const Icon = section.icon;
+                      const isActive = activeOverviewSection === section.id;
+
+                      return (
+                        <button
+                          key={section.id}
+                          type="button"
+                          onClick={() => setActiveOverviewSection(section.id)}
+                          className={`rounded-[22px] border px-4 py-4 text-left transition-all ${
+                            isActive
+                              ? "border-slate-900/80 bg-slate-950 text-white shadow-[0_22px_45px_-35px_rgba(15,23,42,0.7)]"
+                              : "border-slate-200/80 bg-white/85 text-slate-900 hover:border-slate-300 hover:bg-white"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-4">
+                            <div
+                              className={`flex h-11 w-11 items-center justify-center rounded-2xl ${
+                                isActive
+                                  ? "bg-white/10 text-white"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              <Icon size={20} />
+                            </div>
+                            {isActive ? (
+                              <span className="rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-200">
+                                Active
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="mt-4 text-sm font-semibold">{section.label}</p>
+                          <p
+                            className={`mt-2 text-sm leading-6 ${
+                              isActive ? "text-slate-300" : "text-slate-500"
+                            }`}
+                          >
+                            {section.description}
+                          </p>
+                        </button>
+                      );
                     })}
-                  />
+                  </div>
                 </section>
 
-                <section className="space-y-4">
-                  <div>
-                    <span className="eyebrow-label">Operations</span>
-                    <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
-                      Service health and priorities
-                    </h2>
-                    <p className="mt-2 section-copy">
-                      Customer experience, current alerts, and the highest-value
-                      actions for today.
-                    </p>
-                  </div>
-                  <OperationalOverview
-                    satisfaction={customerSatisfaction}
-                    alerts={alerts}
-                    attentionItems={attentionItems}
-                    onNavigate={(target) => setActiveNav(target)}
-                  />
-                </section>
+                {(activeOverviewSection === "summary" ||
+                  activeOverviewSection === "all") && (
+                  <section className="space-y-4">
+                    <div>
+                      <span className="eyebrow-label">Key Metrics</span>
+                      <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+                        Platform snapshot
+                      </h2>
+                    </div>
+                    <MetricsGrid
+                      metrics={getMetricsData({
+                        totalSchoolsCount: totalTrackedSchools,
+                        onboardingMetrics,
+                        collectionActivity,
+                      })}
+                    />
+                  </section>
+                )}
 
-                <section className="space-y-4">
-                  <div>
-                    <span className="eyebrow-label">Performance</span>
-                    <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
-                      Revenue and adoption context
-                    </h2>
-                    <p className="mt-2 section-copy">
-                      Financial activity and product usage context in a focused
-                      summary.
-                    </p>
-                  </div>
-                  <ActivityCards
-                    recentStudents={recentStudents}
-                    collectionActivity={collectionActivity}
-                    productAdoption={productAdoption}
-                  />
-                </section>
+                {(activeOverviewSection === "analytics" ||
+                  activeOverviewSection === "all") && (
+                  <section className="space-y-6">
+                    <div>
+                      <span className="eyebrow-label">Analytics</span>
+                      <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+                        Portfolio trends and AI outlook
+                      </h2>
+                    </div>
 
-                <section className="space-y-4">
-                  <div>
-                    <span className="eyebrow-label">Data Health</span>
-                    <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
-                      Record coverage
-                    </h2>
-                    <p className="mt-2 section-copy">
-                      Live record totals to help validate current dashboard
-                      coverage at a glance.
-                    </p>
-                  </div>
-                  <SystemStats stats={systemStats} />
-                </section>
+                    <PortfolioAnalyticsSection
+                      schools={schools}
+                      billingLearners={billingLearners}
+                      onboardingMetrics={onboardingMetrics}
+                      collectionActivity={collectionActivity}
+                      supportTicketStats={supportTicketStats}
+                    />
+
+                    <AiForecastPanel context={aiForecastContext} />
+                  </section>
+                )}
+
+                {(activeOverviewSection === "operations" ||
+                  activeOverviewSection === "all") && (
+                  <section className="space-y-4">
+                    <div>
+                      <span className="eyebrow-label">Operations</span>
+                      <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+                        Service health and priorities
+                      </h2>
+                    </div>
+                    <OperationalOverview
+                      satisfaction={customerSatisfaction}
+                      alerts={alerts}
+                      attentionItems={attentionItems}
+                      onNavigate={(target) => setActiveNav(target)}
+                    />
+                  </section>
+                )}
+
+                {(activeOverviewSection === "performance" ||
+                  activeOverviewSection === "all") && (
+                  <section className="space-y-4">
+                    <div>
+                      <span className="eyebrow-label">Performance</span>
+                      <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+                        Revenue and adoption context
+                      </h2>
+                    </div>
+                    <ActivityCards
+                      recentStudents={recentStudents}
+                      collectionActivity={collectionActivity}
+                      productAdoption={productAdoption}
+                    />
+                  </section>
+                )}
+
+                {(activeOverviewSection === "data-health" ||
+                  activeOverviewSection === "all") && (
+                  <section className="space-y-4">
+                    <div>
+                      <span className="eyebrow-label">Data Health</span>
+                      <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+                        Record coverage
+                      </h2>
+                    </div>
+                    <SystemStats stats={systemStats} />
+                  </section>
+                )}
               </div>
             )}
 
             {activeNav === "schools" && (
               <SchoolManagementHub initialProfiles={schoolProfiles} />
+            )}
+
+            {activeNav === "ai-effectiveness" && (
+              <AiEffectivenessHub
+                filters={aiEffectivenessFilters}
+                dataset={aiEffectivenessDataset}
+                onFiltersChange={setAiEffectivenessFilters}
+              />
+            )}
+
+            {activeNav === "ai-recommendations" && (
+              <AiRecommendationsHub
+                dataset={aiRecommendationsDataset}
+                context={aiForecastContext}
+              />
+            )}
+
+            {activeNav === "decision-support" && (
+              <DecisionSupportHub
+                cases={decisionSupportCases}
+                onBackToDashboard={() => setActiveNav("overview")}
+              />
+            )}
+
+            {activeNav === "portfolio-behavioral-analytics" && (
+              <PortfolioBehavioralAnalyticsHub
+                dataset={portfolioBehavioralAnalytics}
+              />
             )}
 
             {activeNav === "task-management" && (
@@ -502,7 +745,10 @@ export default function Dashboard() {
             )}
 
             {activeNav === "finance" && user?.role === "admin" && (
-              <FinanceHub metrics={financeMetrics} />
+              <FinanceHub
+                metrics={financeMetrics}
+                refreshedAt={lastDashboardRefreshAt}
+              />
             )}
 
             {activeNav === "finance" && user?.role !== "admin" && (

@@ -156,10 +156,6 @@ export default function UserManagement({ initialUsers }: UserManagementProps) {
     const newStatus = user.status === "active" ? "inactive" : "active";
 
     try {
-      // Use email as the identifier since it's the primary key
-      console.log(
-        `[Status Toggle] Updating user ${user.email} to ${newStatus}`
-      );
       const response = await updateUserStatus(user.email, newStatus);
       setUsers((prev) =>
         prev.map((u) =>

@@ -110,19 +110,14 @@ export const getUserByEmail = async (email: string): Promise<User | null> => {
  * Get all users
  */
 export const getAllUsersFromDb = async (): Promise<User[]> => {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from("users")
-      .select("*")
-      .order("created_at", { ascending: false });
+  const { data, error } = await supabaseAdmin
+    .from("users")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-    if (error) throw error;
+  if (error) throw error;
 
-    return (data as User[]) || [];
-  } catch (error) {
-    console.error("Error fetching all users:", error);
-    throw error;
-  }
+  return (data as User[]) || [];
 };
 
 /**
@@ -156,50 +151,45 @@ export const getUserGrowthTrend = async (): Promise<{
   previousCount: number;
   percentageChange: number;
 }> => {
-  try {
-    const now = new Date();
-    const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const previousMonthStart = new Date(
-      now.getFullYear(),
-      now.getMonth() - 1,
-      1
-    );
-    const previousMonthEnd = new Date(now.getFullYear(), now.getMonth(), 1);
+  const now = new Date();
+  const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const previousMonthStart = new Date(
+    now.getFullYear(),
+    now.getMonth() - 1,
+    1
+  );
+  const previousMonthEnd = new Date(now.getFullYear(), now.getMonth(), 1);
 
-    // Get current month users
-    const { count: currentCount, error: currentError } = await supabaseAdmin
-      .from("users")
-      .select("*", { count: "exact", head: true })
-      .gte("created_at", currentMonthStart.toISOString());
+  // Get current month users
+  const { count: currentCount, error: currentError } = await supabaseAdmin
+    .from("users")
+    .select("*", { count: "exact", head: true })
+    .gte("created_at", currentMonthStart.toISOString());
 
-    if (currentError) throw currentError;
+  if (currentError) throw currentError;
 
-    // Get previous month users
-    const { count: previousCount, error: previousError } = await supabaseAdmin
-      .from("users")
-      .select("*", { count: "exact", head: true })
-      .gte("created_at", previousMonthStart.toISOString())
-      .lt("created_at", previousMonthEnd.toISOString());
+  // Get previous month users
+  const { count: previousCount, error: previousError } = await supabaseAdmin
+    .from("users")
+    .select("*", { count: "exact", head: true })
+    .gte("created_at", previousMonthStart.toISOString())
+    .lt("created_at", previousMonthEnd.toISOString());
 
-    if (previousError) throw previousError;
+  if (previousError) throw previousError;
 
-    // Calculate percentage change
-    const percentageChange =
-      (previousCount || 0) > 0
-        ? (((currentCount || 0) - (previousCount || 0)) / (previousCount || 0)) * 100
-        : (currentCount || 0) > 0
-        ? 100
-        : 0;
+  // Calculate percentage change
+  const percentageChange =
+    (previousCount || 0) > 0
+      ? (((currentCount || 0) - (previousCount || 0)) / (previousCount || 0)) * 100
+      : (currentCount || 0) > 0
+      ? 100
+      : 0;
 
-    return {
-      currentCount: currentCount || 0,
-      previousCount: previousCount || 0,
-      percentageChange: parseFloat(percentageChange.toFixed(1)),
-    };
-  } catch (error) {
-    console.error("Error calculating user growth trend:", error);
-    throw error;
-  }
+  return {
+    currentCount: currentCount || 0,
+    previousCount: previousCount || 0,
+    percentageChange: parseFloat(percentageChange.toFixed(1)),
+  };
 };
 
 /**

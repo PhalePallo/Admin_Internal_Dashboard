@@ -12,7 +12,7 @@ import {
   getStudentsByGrade,
   getRecentStudents,
   getStudentsByGradeCount,
-} from "../controllers/studentController";
+} from "../controllers/studentController.js";
 import {
   getAllLearners,
   getLearnersBySchoolController,

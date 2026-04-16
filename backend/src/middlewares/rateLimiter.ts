@@ -86,6 +86,7 @@ class RateLimiter {
         error: this.message,
         code: "RATE_LIMITED",
         retryAfter,
+        requestId: req.requestId,
       });
     }
 

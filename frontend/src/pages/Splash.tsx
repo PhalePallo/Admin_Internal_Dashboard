@@ -29,7 +29,7 @@ export default function Splash() {
               <img
                 src={logo}
                 alt="knit logo"
-                className="w-12 sm:w-20 h-12 sm:h-20 animate-pulse"
+                className="h-12 w-12 object-contain sm:h-20 sm:w-20 animate-pulse"
                 style={{ animationDuration: "2s" }}
               />
               {/* Glow effect */}

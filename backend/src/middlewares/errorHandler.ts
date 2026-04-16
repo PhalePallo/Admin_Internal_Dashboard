@@ -1,8 +1,10 @@
 import { Request, Response, NextFunction } from "express";
+import { getRequestLogContext, logError, logWarn } from "./logger.js";
 
 interface ErrorWithStatus extends Error {
   status?: number;
   code?: string;
+  details?: unknown;
 }
 
 /**
@@ -13,24 +15,41 @@ export const errorHandler = (
   err: ErrorWithStatus,
   req: Request,
   res: Response,
-  next: NextFunction
+  _next: NextFunction
 ) => {
-  console.error("Error:", {
-    message: err.message,
-    stack: err.stack,
-    url: req.url,
-    method: req.method,
-    timestamp: new Date().toISOString(),
-  });
-
   const status = err.status || 500;
   const message = err.message || "Internal server error";
+  const log = status >= 500 ? logError : logWarn;
+
+  res.locals.errorLogged = true;
+
+  log("http.request.failed", {
+    ...getRequestLogContext(req),
+    statusCode: status,
+    errorName: err.name,
+    errorMessage: message,
+    errorCode: err.code,
+    errorDetails: err.details,
+    stack:
+      process.env.NODE_ENV !== "production" || status >= 500
+        ? err.stack
+        : undefined,
+  });
 
   // Don't expose stack trace in production
   const response: any = {
     error: message,
     status,
+    requestId: req.requestId,
   };
+
+  if (err.code) {
+    response.code = err.code;
+  }
+
+  if (err.details !== undefined) {
+    response.details = err.details;
+  }
 
   if (process.env.NODE_ENV !== "production") {
     response.stack = err.stack;

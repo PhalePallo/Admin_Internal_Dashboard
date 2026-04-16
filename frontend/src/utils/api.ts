@@ -5,6 +5,48 @@ export const API_BASE_URL =
   configuredApiBaseUrl && configuredApiBaseUrl.length > 0
     ? configuredApiBaseUrl.replace(/\/$/, "")
     : "/api";
+const API_DEBUG_ENABLED = import.meta.env.VITE_ENABLE_API_DEBUG === "true";
+
+type ApiLogLevel = "debug" | "warn" | "error";
+
+const createClientRequestId = () => {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+
+  return `req-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+};
+
+const logApiEvent = (
+  level: ApiLogLevel,
+  event: string,
+  context: Record<string, unknown>
+) => {
+  if (level === "debug" && !API_DEBUG_ENABLED) {
+    return;
+  }
+
+  const payload = {
+    scope: "api",
+    event,
+    timestamp: new Date().toISOString(),
+    ...Object.fromEntries(
+      Object.entries(context).filter(([, value]) => value !== undefined)
+    ),
+  };
+
+  if (level === "error") {
+    console.error(payload);
+    return;
+  }
+
+  if (level === "warn") {
+    console.warn(payload);
+    return;
+  }
+
+  console.debug(payload);
+};
 
 export interface PaymentRecord {
   id: number;
@@ -113,8 +155,8 @@ export interface DashboardDataResponse {
       id: string;
       first_name: string;
       surname: string;
-      grade_applied_for?: string;
-      created_at: string;
+      grade_applied_for?: string | null;
+      created_at?: string | null;
     }>;
     applicationStats: {
       total_applications: number;
@@ -132,20 +174,112 @@ export interface DashboardDataResponse {
   supportTicketEvents: SupportTicketEventRecord[];
 }
 
+export interface AiPortfolioForecastContext {
+  totals: {
+    schools: number;
+    activeSchools: number;
+    trialSchools: number;
+    suspendedSchools: number;
+    learnerLinkedSchools: number;
+    billingLearners: number;
+    paymentRecords: number;
+    supportTickets: number;
+  };
+  onboarding: {
+    completedCount: number;
+    completedTrend: number;
+    completedWindowCount: number;
+    pipelineCount: number;
+    inProgressCount: number;
+    stalledCount: number;
+  };
+  collections: {
+    todayTotal: number;
+    weekTotal: number;
+    monthTotal: number;
+    monthTrend: number;
+    successRate: number;
+    failureRate: number;
+    successfulCount: number;
+    failedCount: number;
+    pendingCount: number;
+    overdueCount: number;
+  };
+  support: {
+    totalTickets: number;
+    openCount: number;
+    pendingCount: number;
+    resolvedCount: number;
+    closedCount: number;
+  };
+  monthlyIntake: Array<{
+    label: string;
+    count: number;
+  }>;
+}
+
+export interface AiForecastItem {
+  title: string;
+  current: string;
+  forecast: string;
+  change: string;
+  confidence: "low" | "medium" | "high";
+  basis: string;
+  trend: "up" | "down" | "flat";
+}
+
+export interface AiDecisionItem {
+  title: string;
+  urgency: "low" | "medium" | "high";
+  owner: string;
+  action: string;
+  rationale: string;
+  expectedImpact: string;
+}
+
+export interface AiPortfolioForecastResponse {
+  generatedAt: string;
+  source: {
+    mode: "heuristic" | "ai";
+    providerConfigured: boolean;
+    model: string | null;
+    message: string;
+  };
+  outlook: {
+    label: "Positive" | "Watch" | "Critical";
+    summary: string;
+    forecastWindow: string;
+    confidence: "low" | "medium" | "high";
+  };
+  narrative: string;
+  forecasts: AiForecastItem[];
+  decisions: AiDecisionItem[];
+}
+
 export class ApiError extends Error {
   status: number;
   retryAfter?: number;
   details?: unknown;
+  requestId?: string;
+  clientRequestId?: string;
 
   constructor(
     message: string,
-    options?: { status?: number; retryAfter?: number; details?: unknown }
+    options?: {
+      status?: number;
+      retryAfter?: number;
+      details?: unknown;
+      requestId?: string;
+      clientRequestId?: string;
+    }
   ) {
     super(message);
     this.name = "ApiError";
     this.status = options?.status ?? 500;
     this.retryAfter = options?.retryAfter;
     this.details = options?.details;
+    this.requestId = options?.requestId;
+    this.clientRequestId = options?.clientRequestId;
   }
 }
 
@@ -204,15 +338,26 @@ async function apiFetch<T>(
   const token = getToken();
   const isPublicAuthRequest = endpoint.startsWith("/auth/");
   const headers = new Headers(options?.headers || {});
+  const clientRequestId = createClientRequestId();
+  const startedAt = Date.now();
 
   headers.set("Content-Type", "application/json");
+  headers.set("X-Client-Request-Id", clientRequestId);
 
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
 
   const url = `${API_BASE_URL}${endpoint}`;
-  console.log(`[API] Fetching ${endpoint}`, { url, hasToken: !!token });
+  const method = options?.method || "GET";
+
+  logApiEvent("debug", "request.started", {
+    endpoint,
+    method,
+    url,
+    hasToken: !!token,
+    clientRequestId,
+  });
 
   try {
     const response = await fetch(url, {
@@ -220,20 +365,31 @@ async function apiFetch<T>(
       headers,
     });
 
-    console.log(`[API] Response status for ${endpoint}:`, response.status);
-
     const data = await response
       .json()
       .catch(() => ({ error: `API Error: ${response.status}` }));
-    console.log(`[API] Response data for ${endpoint}:`, data);
+    const requestId =
+      response.headers.get("X-Request-Id") ||
+      (typeof data?.requestId === "string" ? data.requestId : undefined);
+    const durationMs = Date.now() - startedAt;
 
     if (response.status === 401 && !isPublicAuthRequest) {
-      console.warn("[API] Unauthorized response, redirecting to login");
+      logApiEvent("warn", "request.unauthorized", {
+        endpoint,
+        method,
+        status: response.status,
+        durationMs,
+        requestId,
+        clientRequestId,
+      });
+
       await clearAuthSession();
       window.location.href = "/login";
       throw new ApiError("Your session has expired. Please login again.", {
         status: 401,
         details: data.details,
+        requestId,
+        clientRequestId,
       });
     }
 
@@ -250,31 +406,79 @@ async function apiFetch<T>(
         data.error ||
         data.message ||
         `API Error: ${response.status}`;
-      console.error(`[API] Error response for ${endpoint}:`, errorMsg);
       throw new ApiError(errorMsg, {
         status: response.status,
         retryAfter: Number.isFinite(retryAfterValue)
           ? retryAfterValue
           : undefined,
         details: data.details,
+        requestId,
+        clientRequestId,
       });
     }
 
+    logApiEvent("debug", "request.completed", {
+      endpoint,
+      method,
+      status: response.status,
+      durationMs,
+      requestId,
+      clientRequestId,
+    });
+
     return data as T;
   } catch (error) {
-    console.error(`[API] Error [${endpoint}]:`, error);
     if (error instanceof ApiError) {
+      if (error.status === 0 || error.status >= 500) {
+        logApiEvent("error", "request.failed", {
+          endpoint,
+          method,
+          status: error.status,
+          durationMs: Date.now() - startedAt,
+          requestId: error.requestId,
+          clientRequestId: error.clientRequestId,
+          message: error.message,
+        });
+      } else {
+        logApiEvent("debug", "request.failed", {
+          endpoint,
+          method,
+          status: error.status,
+          durationMs: Date.now() - startedAt,
+          requestId: error.requestId,
+          clientRequestId: error.clientRequestId,
+          message: error.message,
+        });
+      }
+
       throw error;
     }
     if (error instanceof TypeError && error.message === "Failed to fetch") {
+      logApiEvent("error", "request.network_error", {
+        endpoint,
+        method,
+        durationMs: Date.now() - startedAt,
+        clientRequestId,
+        message: error.message,
+      });
+
       throw new ApiError(
         "Unable to reach the server. Check that the backend is running and that this app origin is allowed.",
-        { status: 0 }
+        { status: 0, clientRequestId }
       );
     }
+
+    logApiEvent("error", "request.unexpected_error", {
+      endpoint,
+      method,
+      durationMs: Date.now() - startedAt,
+      clientRequestId,
+      message: error instanceof Error ? error.message : "Unexpected API error",
+    });
+
     throw new ApiError(
       error instanceof Error ? error.message : "Unexpected API error",
-      { status: 500 }
+      { status: 500, clientRequestId }
     );
   }
 }
@@ -327,7 +531,7 @@ export async function resetPasswordWithRecovery(
  * Intended for admin-facing user management screens.
  */
 export async function getAllUsers() {
-  const response = await apiFetch<{
+  return apiFetch<{
     message: string;
     count: number;
     data: Array<{
@@ -337,23 +541,17 @@ export async function getAllUsers() {
       created_at: string;
     }>;
   }>("/users");
-
-  console.log("getAllUsers response:", response);
-  return response;
 }
 
 /**
  * Fetches pending internal user invitations.
  */
 export async function getPendingInvitations() {
-  const response = await apiFetch<{
+  return apiFetch<{
     message: string;
     count: number;
     data: PendingInvitationRecord[];
   }>("/users/invitations");
-
-  console.log("getPendingInvitations response:", response);
-  return response;
 }
 
 /**
@@ -369,7 +567,6 @@ export async function getUserTrend() {
     };
   }>("/users/trend/growth");
 
-  console.log("getUserTrend response:", response);
   return response.data;
 }
 
@@ -624,28 +821,22 @@ export async function deleteStudent(id: string) {
  * Fetches all schools.
  */
 export async function getAllSchools() {
-  const response = await apiFetch<{
+  return apiFetch<{
     message: string;
     count: number;
     data: SchoolRecord[];
   }>("/schools");
-
-  console.log("getAllSchools response:", response);
-  return response;
 }
 
 /**
  * Fetches all billing learners linked to desktop school billing.
  */
 export async function getAllBillingLearners() {
-  const response = await apiFetch<{
+  return apiFetch<{
     message: string;
     count: number;
     data: BillingLearnerRecord[];
   }>("/students/billing/learners");
-
-  console.log("getAllBillingLearners response:", response);
-  return response;
 }
 
 /**
@@ -657,7 +848,24 @@ export async function getDashboardData() {
     data: DashboardDataResponse;
   }>("/dashboard");
 
-  console.log("getDashboardData response:", response);
+  return response.data;
+}
+
+/**
+ * Generates AI-assisted forecast and decision-support insights for the current
+ * dashboard behavior context.
+ */
+export async function getAiPortfolioForecast(
+  context: AiPortfolioForecastContext
+) {
+  const response = await apiFetch<{
+    message: string;
+    data: AiPortfolioForecastResponse;
+  }>("/ai/portfolio-forecast", {
+    method: "POST",
+    body: JSON.stringify({ context }),
+  });
+
   return response.data;
 }
 
@@ -669,14 +877,11 @@ export async function getDashboardData() {
  * Fetches all payment records.
  */
 export async function getAllPayments() {
-  const response = await apiFetch<{
+  return apiFetch<{
     message: string;
     count: number;
     data: PaymentRecord[];
   }>("/payments");
-
-  console.log("getAllPayments response:", response);
-  return response;
 }
 
 /**
@@ -695,7 +900,6 @@ export async function getPaymentStatistics() {
     };
   }>("/payments/statistics");
 
-  console.log("getPaymentStatistics response:", response);
   return response.data;
 }
 
@@ -712,7 +916,6 @@ export async function getSchoolTrend() {
     };
   }>("/schools/trend/growth");
 
-  console.log("getSchoolTrend response:", response);
   return response.data;
 }
 
@@ -729,7 +932,6 @@ export async function getPaymentTrend() {
     };
   }>("/payments/trend/growth");
 
-  console.log("getPaymentTrend response:", response);
   return response.data;
 }
 
@@ -748,12 +950,11 @@ export async function getRecentStudents() {
       id: string;
       first_name: string;
       surname: string;
-      grade_applied_for: string;
-      created_at: string;
+      grade_applied_for?: string | null;
+      created_at?: string | null;
     }>;
   }>("/students/recent");
 
-  console.log("getRecentStudents response:", response);
   return response.data || [];
 }
 
@@ -769,7 +970,6 @@ export async function getTopSchools() {
     }>;
   }>("/students/by-grade");
 
-  console.log("getTopSchools response:", response);
   return response.data || [];
 }
 
@@ -787,7 +987,6 @@ export async function getApplicationStats() {
     };
   }>("/applications/stats");
 
-  console.log("getApplicationStats response:", response);
   return response.data;
 }
 
@@ -799,14 +998,11 @@ export async function getApplicationStats() {
  * Fetches all support tickets.
  */
 export async function getAllSupportTickets() {
-  const response = await apiFetch<{
+  return apiFetch<{
     message: string;
     count: number;
     data: SupportTicketRecord[];
   }>("/support");
-
-  console.log("getAllSupportTickets response:", response);
-  return response;
 }
 
 /**
@@ -818,7 +1014,6 @@ export async function getSupportTicketStatistics() {
     data: SupportTicketStatistics;
   }>("/support/statistics");
 
-  console.log("getSupportTicketStatistics response:", response);
   return response.data;
 }
 
@@ -837,6 +1032,5 @@ export async function updateSupportTicketStatus(
     body: JSON.stringify({ status }),
   });
 
-  console.log("updateSupportTicketStatus response:", response);
   return response.data;
 }

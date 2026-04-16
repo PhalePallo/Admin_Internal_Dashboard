@@ -97,9 +97,6 @@ export const login = async (
       throw error;
     }
 
-    console.log("Auth successful for email:", normalizedEmail);
-    console.log("Auth user ID:", authData.user?.id);
-
     // Get user details from users table using model function
     const user = await getUserByEmail(normalizedEmail);
 
@@ -111,8 +108,6 @@ export const login = async (
       error.status = 401;
       throw error;
     }
-
-    console.log("User found:", { email: user.email });
     clearLoginRateLimit(req);
 
     const token = createApplicationToken(
@@ -295,19 +290,9 @@ export const register = async (
     }
 
     const userRole = normalizeRole(role);
-    console.log(
-      "Attempting to create user in database with email:",
-      normalizedEmail,
-      "role:",
-      userRole
-    );
     const user = await createUser({
       email: normalizedEmail,
       role: userRole,
-    });
-    console.log("User created successfully:", {
-      email: user.email,
-      role: user.role,
     });
 
     const token = createApplicationToken(

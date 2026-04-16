@@ -3,7 +3,6 @@ import type {
   PaymentActivityRecord,
   PaymentRecord,
   SchoolRecord,
-  SupportTicketEventRecord,
   SupportTicketRecord,
 } from "./api";
 import { formatCurrency, type OnboardingMetrics } from "./dashboardMetrics";
@@ -74,35 +73,6 @@ const getSchoolPayments = ({
   return schoolPayments;
 };
 
-const getSchoolPaymentActivities = ({
-  billingLearners,
-  payments,
-  paymentActivities,
-}: {
-  billingLearners: BillingLearnerRecord[];
-  payments: PaymentRecord[];
-  paymentActivities: PaymentActivityRecord[];
-}) => {
-  const schoolPayments = getSchoolPayments({ billingLearners, payments });
-  const paymentActivitiesByPaymentId = new Map<number, PaymentActivityRecord[]>();
-
-  paymentActivities.forEach((activity) => {
-    const existing = paymentActivitiesByPaymentId.get(activity.payment_id) || [];
-    existing.push(activity);
-    paymentActivitiesByPaymentId.set(activity.payment_id, existing);
-  });
-
-  const schoolActivities = new Map<string, PaymentActivityRecord[]>();
-  schoolPayments.forEach((schoolLinkedPayments, schoolId) => {
-    const activities = schoolLinkedPayments.flatMap(
-      (payment) => paymentActivitiesByPaymentId.get(payment.id) || []
-    );
-    schoolActivities.set(schoolId, activities);
-  });
-
-  return schoolActivities;
-};
-
 const getSchoolSupportTickets = ({
   schools,
   supportTickets,
@@ -130,44 +100,6 @@ const getSchoolSupportTickets = ({
   });
 
   return schoolSupportTickets;
-};
-
-const getSchoolSupportEvents = ({
-  schools,
-  supportTickets,
-  supportTicketEvents,
-}: {
-  schools: SchoolRecord[];
-  supportTickets: SupportTicketRecord[];
-  supportTicketEvents: SupportTicketEventRecord[];
-}) => {
-  const schoolByAuthUser = new Map<string, string>();
-  schools.forEach((school) => {
-    if (school.auth_user_id) {
-      schoolByAuthUser.set(school.auth_user_id, school.id);
-    }
-  });
-
-  const ticketById = new Map(supportTickets.map((ticket) => [ticket.id, ticket]));
-  const schoolEvents = new Map<string, SupportTicketEventRecord[]>();
-
-  supportTicketEvents.forEach((event) => {
-    const ticket = ticketById.get(event.ticket_id);
-    if (!ticket) {
-      return;
-    }
-
-    const schoolId = schoolByAuthUser.get(ticket.created_by);
-    if (!schoolId) {
-      return;
-    }
-
-    const existing = schoolEvents.get(schoolId) || [];
-    existing.push(event);
-    schoolEvents.set(schoolId, existing);
-  });
-
-  return schoolEvents;
 };
 
 const getTopPlanLabel = (payments: PaymentRecord[]) => {
@@ -219,6 +151,13 @@ export interface SchoolManagementProfile {
   createdAt: string;
   updatedAt: string;
   lastCollectionAt: string | null;
+  dataSignals: {
+    hasLearnerData: boolean;
+    hasPaymentData: boolean;
+    hasSupportData: boolean;
+  };
+  activityState: "connected" | "partial" | "unlinked";
+  coverageNote: string;
 }
 
 export interface TaskQueueMetric {
@@ -269,6 +208,14 @@ export interface FinanceMetrics {
   topPlanLabel: string;
   schoolMetrics: FinanceSchoolMetric[];
   failureMetrics: FinanceFailureMetric[];
+  coverage: {
+    linkedSchools: number;
+    unlinkedSchools: number;
+    schoolsWithPaymentSignals: number;
+    learnerLinkedSchools: number;
+    schoolsInPortfolio: number;
+  };
+  confidenceNote: string;
 }
 
 export const buildSchoolManagementProfiles = ({
@@ -301,6 +248,30 @@ export const buildSchoolManagementProfiles = ({
     .map((school) => {
     const linkedPayments = schoolPayments.get(school.id) || [];
     const linkedSupportTickets = schoolSupportTickets.get(school.id) || [];
+    const studentCount = learnerCounts[school.id] || 0;
+    const hasLearnerData = studentCount > 0;
+    const hasPaymentData = linkedPayments.length > 0;
+    const hasSupportData = linkedSupportTickets.length > 0;
+    const activeSignalCount = [
+      hasLearnerData,
+      hasPaymentData,
+      hasSupportData,
+    ].filter(Boolean).length;
+    const activityState =
+      activeSignalCount >= 2
+        ? "connected"
+        : activeSignalCount === 1
+        ? "partial"
+        : "unlinked";
+    const coverageNote = hasPaymentData
+      ? `Linked to ${linkedPayments.length} payment account${
+          linkedPayments.length === 1 ? "" : "s"
+        }.`
+      : hasLearnerData
+      ? "Learners are linked, but no school-linked payments are mapped yet."
+      : hasSupportData
+      ? "Support activity exists, but learner and payment links are still missing."
+      : "No learner, payment, or support records are linked to this school yet.";
 
     const collections = linkedPayments.reduce(
       (sum, payment) => sum + (payment.amount_paid || 0),
@@ -342,7 +313,7 @@ export const buildSchoolManagementProfiles = ({
       trialDays: school.trial_days,
       trialStartsAt: school.trial_starts_at,
       trialEndsAt: school.trial_ends_at,
-      studentCount: learnerCounts[school.id] || 0,
+      studentCount,
       paymentAccountCount: linkedPayments.length,
       upToDatePaymentCount: upToDateCount,
       collections,
@@ -352,6 +323,13 @@ export const buildSchoolManagementProfiles = ({
       createdAt: school.created_at,
       updatedAt: school.updated_at,
       lastCollectionAt,
+      dataSignals: {
+        hasLearnerData,
+        hasPaymentData,
+        hasSupportData,
+      },
+      activityState,
+      coverageNote,
     };
   });
 };
@@ -472,6 +450,10 @@ export const buildFinanceMetrics = ({
 
   const termStart = getTermStart();
   const schoolPayments = getSchoolPayments({ billingLearners, payments });
+  const learnerLinkedSchools = new Set(billingLearners.map((learner) => learner.school_id)).size;
+  const linkedSchoolIds = new Set(schoolPayments.keys());
+  const schoolsWithPaymentSignals = linkedSchoolIds.size;
+  const unlinkedSchools = Math.max(schools.length - linkedSchoolIds.size, 0);
 
   const successfulPayments = payments.filter(
     (payment) => payment.status === "up_to_date" && payment.amount_paid > 0
@@ -586,5 +568,16 @@ export const buildFinanceMetrics = ({
     topPlanLabel: getTopPlanLabel(payments),
     schoolMetrics,
     failureMetrics,
+    coverage: {
+      linkedSchools: linkedSchoolIds.size,
+      unlinkedSchools,
+      schoolsWithPaymentSignals,
+      learnerLinkedSchools,
+      schoolsInPortfolio: schools.length,
+    },
+    confidenceNote:
+      linkedSchoolIds.size > 0
+        ? `${linkedSchoolIds.size} of ${schools.length} schools currently contribute school-linked payment signals.`
+        : "Current payment totals are portfolio-level, but no payment records are linked back to schools yet.",
   };
 };

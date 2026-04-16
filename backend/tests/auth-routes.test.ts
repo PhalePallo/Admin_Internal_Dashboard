@@ -72,6 +72,8 @@ test("login remains public and validates the request body", async () => {
 
   assert.equal(response.status, 400);
   assert.equal(payload.error, "Validation failed");
+  assert.equal(typeof payload.requestId, "string");
+  assert.ok(response.headers.get("x-request-id"));
 });
 
 test("registration rejects unauthenticated requests", async () => {

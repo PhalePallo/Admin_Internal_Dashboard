@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { getApplicationStats } from "../models/applicationModel";
+import { getApplicationStats } from "../models/applicationModel.js";
 
 /**
  * Get application statistics

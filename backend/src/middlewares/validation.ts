@@ -36,6 +36,7 @@ export const validateRequest = (rules: ValidatorRule[]) => {
       return res.status(400).json({
         error: "Validation failed",
         details: errors,
+        requestId: req.requestId,
       });
     }
 

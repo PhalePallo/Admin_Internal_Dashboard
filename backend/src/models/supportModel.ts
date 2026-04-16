@@ -11,36 +11,26 @@ import {
  * Get all support tickets
  */
 export const getAllSupportTickets = async (): Promise<SupportTicket[]> => {
-  try {
-    const { data, error } = await supabaseDesktop
-      .from("support_tickets")
-      .select("*")
-      .order("created_at", { ascending: false });
+  const { data, error } = await supabaseDesktop
+    .from("support_tickets")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-    if (error) throw error;
-    return (data as SupportTicket[]) || [];
-  } catch (error) {
-    console.error("Error fetching support tickets:", error);
-    throw error;
-  }
+  if (error) throw error;
+  return (data as SupportTicket[]) || [];
 };
 
 /**
  * Get all support ticket events
  */
 export const getAllSupportTicketEvents = async (): Promise<SupportTicketEvent[]> => {
-  try {
-    const { data, error } = await supabaseDesktop
-      .from("support_ticket_events")
-      .select("*")
-      .order("created_at", { ascending: false });
+  const { data, error } = await supabaseDesktop
+    .from("support_ticket_events")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-    if (error) throw error;
-    return (data as SupportTicketEvent[]) || [];
-  } catch (error) {
-    console.error("Error fetching support ticket events:", error);
-    throw error;
-  }
+  if (error) throw error;
+  return (data as SupportTicketEvent[]) || [];
 };
 
 /**

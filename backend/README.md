@@ -19,11 +19,23 @@ npm install
 
 ```env
 SUPABASE_URL=your_supabase_url
-SUPABASE_ANON_KEY=your_supabase_anon_key
+SUPABASE_KEY=your_supabase_anon_key
 JWT_SECRET=your_jwt_secret
 PORT=3000
 NODE_ENV=development
+AI_PROVIDER=google-gemini-api
+GEMINI_API_KEY=your_google_api_key
+GEMINI_MODEL=gemini-2.5-flash
+GEMINI_API_BASE_URL=https://generativelanguage.googleapis.com
 ```
+
+The AI decision-support feature reads its provider credentials from backend
+environment variables only. Do not expose the AI key in frontend code.
+
+The current Node backend integration is set up for the Google Gemini API using
+the `generateContent` REST endpoint with API-key authentication. If you prefer
+another provider later, the backend still supports an OpenAI-compatible
+fallback through `AI_API_KEY`, `AI_MODEL`, and `AI_API_BASE_URL`.
 
 ### Development
 
@@ -74,6 +86,17 @@ backend/
 ```
 
 ### API Endpoints
+
+#### POST /api/ai/portfolio-forecast
+
+Generate forecasted operational insights and recommended actions from current
+dashboard behavior. This endpoint requires authentication.
+
+If `AI_API_KEY` and `AI_MODEL` are configured, the backend will try to use the
+configured provider. By default this project now expects the Google Gemini API
+through `GEMINI_API_KEY` and `GEMINI_MODEL`. If the provider is missing or
+unavailable, it falls back to built-in forecasting heuristics so the UI still
+works.
 
 #### POST /api/auth/login
 
