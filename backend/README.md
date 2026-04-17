@@ -87,6 +87,12 @@ backend/
 
 ### API Endpoints
 
+#### GET /api/ai/health
+
+Admin-only health check for the AI provider. This endpoint verifies whether the
+configured provider is reachable right now and whether the backend would fall
+back to built-in heuristics.
+
 #### POST /api/ai/portfolio-forecast
 
 Generate forecasted operational insights and recommended actions from current

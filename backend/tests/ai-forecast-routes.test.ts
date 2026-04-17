@@ -7,6 +7,7 @@ import app from "../src/app.ts";
 
 let server: Server;
 let baseUrl: string;
+const originalFetch = globalThis.fetch;
 
 const jsonHeaders = {
   "Content-Type": "application/json",
@@ -24,7 +25,7 @@ const createToken = (role: "admin" | "sales" | "ops" = "sales") =>
   );
 
 const request = (path: string, init?: RequestInit) =>
-  fetch(`${baseUrl}${path}`, init);
+  originalFetch(`${baseUrl}${path}`, init);
 
 const restoreEnvValue = (key: string, value: string | undefined) => {
   if (value === undefined) {
@@ -93,6 +94,53 @@ const sampleContext = {
   ],
 };
 
+const setGeminiEnv = (baseUrlSuffix: string) => {
+  process.env.AI_PROVIDER = "google-gemini-api";
+  process.env.GEMINI_API_KEY = "test-gemini-key";
+  process.env.GEMINI_MODEL = "gemini-2.5-flash";
+  process.env.GEMINI_API_BASE_URL = `https://gemini.test/${baseUrlSuffix}`;
+};
+
+const successfulGeminiHealthResponse = () =>
+  new Response(
+    JSON.stringify({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({ status: "ok" }),
+              },
+            ],
+          },
+        },
+      ],
+    }),
+    {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json",
+      },
+    }
+  );
+
+const quotaExceededGeminiResponse = () =>
+  new Response(
+    JSON.stringify({
+      error: {
+        code: 429,
+        message: "You exceeded your current quota.",
+        status: "RESOURCE_EXHAUSTED",
+      },
+    }),
+    {
+      status: 429,
+      headers: {
+        "Content-Type": "application/json",
+      },
+    }
+  );
+
 test.before(async () => {
   delete process.env.AI_PROVIDER;
   delete process.env.AI_API_KEY;
@@ -142,6 +190,108 @@ test.after(async () => {
       resolve();
     });
   });
+});
+
+test.afterEach(() => {
+  globalThis.fetch = originalFetch;
+  delete process.env.AI_PROVIDER;
+  delete process.env.AI_API_KEY;
+  delete process.env.AI_MODEL;
+  delete process.env.AI_API_BASE_URL;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_MODEL;
+  delete process.env.GEMINI_API_BASE_URL;
+});
+
+test("AI health requires authentication", async () => {
+  const response = await request("/api/ai/health");
+  const payload = await response.json();
+
+  assert.equal(response.status, 401);
+  assert.equal(payload.error, "No token provided");
+});
+
+test("AI health requires admin access", async () => {
+  const response = await request("/api/ai/health", {
+    headers: {
+      Authorization: `Bearer ${createToken("ops")}`,
+    },
+  });
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error, "Admin access required");
+});
+
+test("AI health reports not configured without probing a provider", async () => {
+  let providerFetchCalls = 0;
+
+  globalThis.fetch = (async () => {
+    providerFetchCalls += 1;
+    return successfulGeminiHealthResponse();
+  }) as typeof fetch;
+
+  const response = await request("/api/ai/health", {
+    headers: {
+      Authorization: `Bearer ${createToken("admin")}`,
+    },
+  });
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.message, "AI health check completed");
+  assert.equal(payload.data.status, "not_configured");
+  assert.equal(payload.data.provider.configured, false);
+  assert.equal(payload.data.probe.attempted, false);
+  assert.equal(payload.data.fallback.active, true);
+  assert.equal(providerFetchCalls, 0);
+});
+
+test("AI health reports healthy when the configured provider responds", async () => {
+  setGeminiEnv("health-ok");
+
+  globalThis.fetch = (async () =>
+    successfulGeminiHealthResponse()) as typeof fetch;
+
+  const response = await request("/api/ai/health", {
+    headers: {
+      Authorization: `Bearer ${createToken("admin")}`,
+    },
+  });
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.status, "healthy");
+  assert.equal(payload.data.provider.name, "google-gemini-api");
+  assert.equal(payload.data.provider.configured, true);
+  assert.equal(payload.data.provider.model, "gemini-2.5-flash");
+  assert.equal(payload.data.probe.reachable, true);
+  assert.equal(payload.data.probe.usingLiveProvider, true);
+  assert.equal(payload.data.probe.providerStatus, 200);
+  assert.equal(payload.data.fallback.active, false);
+});
+
+test("AI health reports degraded when the configured provider fails", async () => {
+  setGeminiEnv("quota-exhausted");
+
+  globalThis.fetch = (async () => quotaExceededGeminiResponse()) as typeof fetch;
+
+  const response = await request("/api/ai/health", {
+    headers: {
+      Authorization: `Bearer ${createToken("admin")}`,
+    },
+  });
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.status, "degraded");
+  assert.equal(payload.data.provider.configured, true);
+  assert.equal(payload.data.probe.attempted, true);
+  assert.equal(payload.data.probe.reachable, false);
+  assert.equal(payload.data.probe.usingLiveProvider, false);
+  assert.equal(payload.data.probe.providerStatus, 429);
+  assert.equal(payload.data.fallback.active, true);
+  assert.match(payload.data.probe.message, /quota/i);
 });
 
 test("AI portfolio forecast requires authentication", async () => {

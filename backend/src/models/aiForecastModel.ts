@@ -86,8 +86,33 @@ export interface AiPortfolioForecastResponse {
   decisions: AiDecisionItem[];
 }
 
+export type AiHealthStatus = "healthy" | "degraded" | "not_configured";
+
+export interface AiHealthCheckResponse {
+  checkedAt: string;
+  status: AiHealthStatus;
+  provider: {
+    name: AiProvider;
+    configured: boolean;
+    model: string | null;
+  };
+  probe: {
+    attempted: boolean;
+    reachable: boolean;
+    usingLiveProvider: boolean;
+    latencyMs: number | null;
+    providerStatus: number | null;
+    message: string;
+  };
+  fallback: {
+    available: true;
+    active: boolean;
+  };
+}
+
 const FORECAST_CACHE_TTL_MS = 5 * 60 * 1000;
 const AI_REQUEST_TIMEOUT_MS = 30 * 1000;
+const AI_HEALTH_PROBE_TIMEOUT_MS = 10 * 1000;
 const AI_PROVIDER_MAX_ATTEMPTS = 3;
 const AI_PROVIDER_RETRY_BASE_DELAY_MS = 1200;
 const AI_PROVIDER_RETRY_MAX_DELAY_MS = 5000;
@@ -171,6 +196,7 @@ class AiProviderRequestError extends Error {
   status: number | null;
   retryable: boolean;
   retryAfterMs: number | null;
+  latencyMs: number | null;
 
   constructor(
     message: string,
@@ -178,6 +204,7 @@ class AiProviderRequestError extends Error {
       status?: number | null;
       retryable?: boolean;
       retryAfterMs?: number | null;
+      latencyMs?: number | null;
     }
   ) {
     super(message);
@@ -185,6 +212,7 @@ class AiProviderRequestError extends Error {
     this.status = options?.status ?? null;
     this.retryable = options?.retryable ?? false;
     this.retryAfterMs = options?.retryAfterMs ?? null;
+    this.latencyMs = options?.latencyMs ?? null;
   }
 }
 
@@ -321,6 +349,12 @@ const getAiConfig = () => {
     configured: apiKey.length > 0 && model.length > 0,
   };
 };
+
+const getProviderMetadata = (config: ReturnType<typeof getAiConfig>) => ({
+  name: config.provider,
+  configured: config.configured,
+  model: config.configured ? config.model : null,
+});
 
 export const isAiPortfolioForecastContext = (
   value: unknown
@@ -831,6 +865,15 @@ ${JSON.stringify(
 )}
 `;
 
+const createAiHealthProbePrompt = () => `
+Return JSON only. No markdown.
+
+Required JSON shape:
+{
+  "status": "ok"
+}
+`;
+
 const requestOpenAiCompatibleForecast = async ({
   apiKey,
   baseUrl,
@@ -905,6 +948,88 @@ const requestOpenAiCompatibleForecast = async ({
       clearTimeout(timeout);
     }
   });
+};
+
+const requestOpenAiCompatibleHealthProbe = async ({
+  apiKey,
+  baseUrl,
+  model,
+}: {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+}) => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), AI_HEALTH_PROBE_TIMEOUT_MS);
+  const startedAt = Date.now();
+
+  try {
+    const response = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        max_tokens: 16,
+        messages: [
+          {
+            role: "system",
+            content: "You produce structured JSON for health checks.",
+          },
+          {
+            role: "user",
+            content: createAiHealthProbePrompt(),
+          },
+        ],
+      }),
+      signal: controller.signal,
+    });
+    const latencyMs = Date.now() - startedAt;
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new AiProviderRequestError(
+        `AI provider health probe failed with ${response.status}: ${errorText.slice(
+          0,
+          300
+        )}`,
+        {
+          status: response.status,
+          retryable: isRetryableStatusCode(response.status),
+          retryAfterMs: getRetryAfterDelayMs(response.headers.get("retry-after")),
+          latencyMs,
+        }
+      );
+    }
+
+    const payload = (await response.json()) as {
+      choices?: Array<{
+        message?: {
+          content?: unknown;
+        };
+      }>;
+    };
+    const rawContent = getMessageContent(payload.choices?.[0]?.message?.content);
+    JSON.parse(extractJsonObject(rawContent));
+
+    return {
+      latencyMs,
+      providerStatus: response.status,
+    };
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error(
+        `AI provider health probe timed out after ${AI_HEALTH_PROBE_TIMEOUT_MS / 1000} seconds.`
+      );
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 };
 
 const getGoogleVertexTextResponse = (payload: unknown) => {
@@ -1020,6 +1145,182 @@ const requestGoogleGeminiForecast = async ({
       clearTimeout(timeout);
     }
   });
+};
+
+const requestGoogleGeminiHealthProbe = async ({
+  apiKey,
+  baseUrl,
+  model,
+}: {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+}) => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), AI_HEALTH_PROBE_TIMEOUT_MS);
+  const startedAt = Date.now();
+
+  try {
+    const response = await fetch(
+      `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          system_instruction: {
+            parts: [
+              {
+                text: "You produce structured JSON for health checks.",
+              },
+            ],
+          },
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: createAiHealthProbePrompt(),
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0,
+            responseMimeType: "application/json",
+          },
+        }),
+        signal: controller.signal,
+      }
+    );
+    const latencyMs = Date.now() - startedAt;
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new AiProviderRequestError(
+        `Google Gemini health probe failed with ${response.status}: ${errorText.slice(
+          0,
+          300
+        )}`,
+        {
+          status: response.status,
+          retryable: isRetryableStatusCode(response.status),
+          retryAfterMs: getRetryAfterDelayMs(response.headers.get("retry-after")),
+          latencyMs,
+        }
+      );
+    }
+
+    const payload = await response.json();
+    const rawContent = getGoogleVertexTextResponse(payload);
+
+    if (!rawContent) {
+      throw new Error(
+        "Google Gemini health probe returned no candidate text. The response may have been blocked or empty."
+      );
+    }
+
+    JSON.parse(extractJsonObject(rawContent));
+
+    return {
+      latencyMs,
+      providerStatus: response.status,
+    };
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error(
+        `AI provider health probe timed out after ${AI_HEALTH_PROBE_TIMEOUT_MS / 1000} seconds.`
+      );
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
+export const getAiHealthStatus = async (): Promise<AiHealthCheckResponse> => {
+  const aiConfig = getAiConfig();
+  const checkedAt = new Date().toISOString();
+
+  if (!aiConfig.configured) {
+    return {
+      checkedAt,
+      status: "not_configured",
+      provider: getProviderMetadata(aiConfig),
+      probe: {
+        attempted: false,
+        reachable: false,
+        usingLiveProvider: false,
+        latencyMs: null,
+        providerStatus: null,
+        message:
+          "AI provider credentials are missing, so the backend will use built-in forecasting heuristics.",
+      },
+      fallback: {
+        available: true,
+        active: true,
+      },
+    };
+  }
+
+  try {
+    const probe =
+      aiConfig.provider === "google-gemini-api"
+        ? await requestGoogleGeminiHealthProbe({
+            apiKey: aiConfig.apiKey,
+            baseUrl: aiConfig.baseUrl,
+            model: aiConfig.model,
+          })
+        : await requestOpenAiCompatibleHealthProbe({
+            apiKey: aiConfig.apiKey,
+            baseUrl: aiConfig.baseUrl,
+            model: aiConfig.model,
+          });
+
+    return {
+      checkedAt,
+      status: "healthy",
+      provider: getProviderMetadata(aiConfig),
+      probe: {
+        attempted: true,
+        reachable: true,
+        usingLiveProvider: true,
+        latencyMs: probe.latencyMs,
+        providerStatus: probe.providerStatus,
+        message: "AI provider responded successfully to the health probe.",
+      },
+      fallback: {
+        available: true,
+        active: false,
+      },
+    };
+  } catch (error) {
+    return {
+      checkedAt,
+      status: "degraded",
+      provider: getProviderMetadata(aiConfig),
+      probe: {
+        attempted: true,
+        reachable: false,
+        usingLiveProvider: false,
+        latencyMs:
+          error instanceof AiProviderRequestError ? error.latencyMs : null,
+        providerStatus:
+          error instanceof AiProviderRequestError ? error.status : null,
+        message:
+          error instanceof Error
+            ? `AI provider probe failed, so the backend will fall back to built-in heuristics. ${error.message}`
+            : "AI provider probe failed, so the backend will fall back to built-in heuristics.",
+      },
+      fallback: {
+        available: true,
+        active: true,
+      },
+    };
+  }
 };
 
 export const generateAiPortfolioForecast = async (
