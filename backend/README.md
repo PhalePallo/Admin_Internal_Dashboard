@@ -4,7 +4,7 @@
 
 ### Prerequisites
 
-- Node.js 18+ installed
+- Node.js 20.19+ installed
 - npm or yarn package manager
 
 ### Installation
@@ -20,9 +20,17 @@ npm install
 ```env
 SUPABASE_URL=your_supabase_url
 SUPABASE_KEY=your_supabase_anon_key
+SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
+DESKTOP_SUPABASE_URL=your_desktop_supabase_url
+DESKTOP_SUPABASE_SERVICE_ROLE_KEY=your_desktop_supabase_service_role_key
+MOBILE_SUPABASE_URL=your_mobile_supabase_url
+MOBILE_SUPABASE_SERVICE_ROLE_KEY=your_mobile_supabase_service_role_key
+DIRECTORY_SUPABASE_URL=your_directory_supabase_url
+DIRECTORY_SUPABASE_SERVICE_ROLE_KEY=your_directory_supabase_service_role_key
 JWT_SECRET=your_jwt_secret
 PORT=3000
 NODE_ENV=development
+FRONTEND_URL=http://localhost:5173
 AI_PROVIDER=google-gemini-api
 GEMINI_API_KEY=your_google_api_key
 GEMINI_MODEL=gemini-2.5-flash
@@ -31,6 +39,11 @@ GEMINI_API_BASE_URL=https://generativelanguage.googleapis.com
 
 The AI decision-support feature reads its provider credentials from backend
 environment variables only. Do not expose the AI key in frontend code.
+
+The desktop, mobile, and directory Supabase values are required when those
+data domains are enabled. Match the exact variable names above, because the
+runtime reads `DESKTOP_SUPABASE_*`, `MOBILE_SUPABASE_*`, and
+`DIRECTORY_SUPABASE_*`.
 
 The current Node backend integration is set up for the Google Gemini API using
 the `generateContent` REST endpoint with API-key authentication. If you prefer

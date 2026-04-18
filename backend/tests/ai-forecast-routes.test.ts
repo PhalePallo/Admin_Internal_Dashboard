@@ -8,6 +8,7 @@ import app from "../src/app.ts";
 let server: Server;
 let baseUrl: string;
 const originalFetch = globalThis.fetch;
+type JsonPayload = Record<string, any>;
 
 const jsonHeaders = {
   "Content-Type": "application/json",
@@ -26,6 +27,9 @@ const createToken = (role: "admin" | "sales" | "ops" = "sales") =>
 
 const request = (path: string, init?: RequestInit) =>
   originalFetch(`${baseUrl}${path}`, init);
+
+const readJson = async (response: Response): Promise<JsonPayload> =>
+  (await response.json()) as JsonPayload;
 
 const restoreEnvValue = (key: string, value: string | undefined) => {
   if (value === undefined) {
@@ -205,7 +209,7 @@ test.afterEach(() => {
 
 test("AI health requires authentication", async () => {
   const response = await request("/api/ai/health");
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 401);
   assert.equal(payload.error, "No token provided");
@@ -217,7 +221,7 @@ test("AI health requires admin access", async () => {
       Authorization: `Bearer ${createToken("ops")}`,
     },
   });
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 403);
   assert.equal(payload.error, "Admin access required");
@@ -236,7 +240,7 @@ test("AI health reports not configured without probing a provider", async () => 
       Authorization: `Bearer ${createToken("admin")}`,
     },
   });
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 200);
   assert.equal(payload.message, "AI health check completed");
@@ -258,7 +262,7 @@ test("AI health reports healthy when the configured provider responds", async ()
       Authorization: `Bearer ${createToken("admin")}`,
     },
   });
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 200);
   assert.equal(payload.data.status, "healthy");
@@ -281,7 +285,7 @@ test("AI health reports degraded when the configured provider fails", async () =
       Authorization: `Bearer ${createToken("admin")}`,
     },
   });
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 200);
   assert.equal(payload.data.status, "degraded");
@@ -300,7 +304,7 @@ test("AI portfolio forecast requires authentication", async () => {
     headers: jsonHeaders,
     body: JSON.stringify({ context: sampleContext }),
   });
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 401);
   assert.equal(payload.error, "No token provided");
@@ -315,7 +319,7 @@ test("AI portfolio forecast validates the request body", async () => {
     },
     body: JSON.stringify({ context: { invalid: true } }),
   });
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 400);
   assert.equal(payload.error, "A valid AI forecast context is required.");
@@ -331,7 +335,7 @@ test("AI portfolio forecast returns heuristic insights when no provider is confi
     },
     body: JSON.stringify({ context: sampleContext }),
   });
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 200);
   assert.equal(payload.message, "AI portfolio forecast generated successfully");

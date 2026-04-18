@@ -7,6 +7,7 @@ import app from "../src/app.ts";
 
 let server: Server;
 let baseUrl: string;
+type JsonPayload = Record<string, any>;
 
 const jsonHeaders = {
   "Content-Type": "application/json",
@@ -25,6 +26,9 @@ const createToken = (role: "admin" | "sales" | "ops" = "sales") =>
 
 const request = (path: string, init?: RequestInit) =>
   fetch(`${baseUrl}${path}`, init);
+
+const readJson = async (response: Response): Promise<JsonPayload> =>
+  (await response.json()) as JsonPayload;
 
 test.before(async () => {
   server = await new Promise<Server>((resolve, reject) => {
@@ -68,7 +72,7 @@ test("login remains public and validates the request body", async () => {
     body: JSON.stringify({ email: "admin@knit.com" }),
   });
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 400);
   assert.equal(payload.error, "Validation failed");
@@ -87,7 +91,7 @@ test("registration rejects unauthenticated requests", async () => {
     }),
   });
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 401);
   assert.equal(payload.error, "No token provided");
@@ -107,7 +111,7 @@ test("registration rejects authenticated non-admin users", async () => {
     }),
   });
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 403);
   assert.equal(payload.error, "Admin access required");
@@ -127,7 +131,7 @@ test("registration still validates payloads for admins before calling external a
     }),
   });
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 400);
   assert.equal(payload.error, "Validation failed");
@@ -144,7 +148,7 @@ test("invite rejects unauthenticated requests", async () => {
     }),
   });
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 401);
   assert.equal(payload.error, "No token provided");
@@ -163,7 +167,7 @@ test("invite rejects authenticated non-admin users", async () => {
     }),
   });
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 403);
   assert.equal(payload.error, "Admin access required");
@@ -181,7 +185,7 @@ test("invite validates payloads for admins before calling Supabase", async () =>
     }),
   });
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 400);
   assert.equal(payload.error, "Validation failed");
@@ -199,7 +203,7 @@ test("accept invite validates strong passwords before calling Supabase", async (
     }),
   });
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 400);
   assert.equal(payload.error, "Validation failed");
@@ -213,7 +217,7 @@ test("user listing requires admin role", async () => {
     },
   });
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 403);
   assert.equal(payload.error, "Admin access required");
@@ -226,7 +230,7 @@ test("pending invitation listing requires admin role", async () => {
     },
   });
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 403);
   assert.equal(payload.error, "Admin access required");
@@ -240,7 +244,7 @@ test("pending invitation cancellation requires authentication", async () => {
     }
   );
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 401);
   assert.equal(payload.error, "No token provided");
@@ -254,7 +258,7 @@ test("pending invitation resend requires authentication", async () => {
     }
   );
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 401);
   assert.equal(payload.error, "No token provided");
@@ -271,7 +275,7 @@ test("pending invitation resend requires admin role", async () => {
     }
   );
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 403);
   assert.equal(payload.error, "Admin access required");
@@ -279,7 +283,7 @@ test("pending invitation resend requires admin role", async () => {
 
 test("mobile student routes require authentication", async () => {
   const response = await request("/api/students");
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 401);
   assert.equal(payload.error, "No token provided");
@@ -300,7 +304,7 @@ test("student creation now requires authentication", async () => {
     }),
   });
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 401);
   assert.equal(payload.error, "No token provided");

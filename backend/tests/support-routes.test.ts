@@ -7,6 +7,7 @@ import app from "../src/app.ts";
 
 let server: Server;
 let baseUrl: string;
+type JsonPayload = Record<string, any>;
 
 const jsonHeaders = {
   "Content-Type": "application/json",
@@ -25,6 +26,9 @@ const createToken = (role: "admin" | "sales" | "ops" = "sales") =>
 
 const request = (path: string, init?: RequestInit) =>
   fetch(`${baseUrl}${path}`, init);
+
+const readJson = async (response: Response): Promise<JsonPayload> =>
+  (await response.json()) as JsonPayload;
 
 test.before(async () => {
   server = await new Promise<Server>((resolve, reject) => {
@@ -63,7 +67,7 @@ test.after(async () => {
 
 test("support ticket listing requires authentication", async () => {
   const response = await request("/api/support");
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 401);
   assert.equal(payload.error, "No token provided");
@@ -82,7 +86,7 @@ test("support ticket status updates reject sales users", async () => {
     }
   );
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 403);
   assert.equal(payload.error, "Access denied. Required roles: admin, ops");
@@ -101,7 +105,7 @@ test("support ticket status updates validate the new status before touching Supa
     }
   );
 
-  const payload = await response.json();
+  const payload = await readJson(response);
 
   assert.equal(response.status, 400);
   assert.equal(

@@ -20,7 +20,7 @@ backend/    Express API and data services
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 20.19+
 - npm
 
 ### 1. Install dependencies
@@ -102,5 +102,16 @@ npm test
 ## Deployment Notes
 
 - Set all secrets through your deployment platform’s environment-variable settings.
-- Point the frontend API base URL at the deployed backend with `VITE_API_URL`.
+- If you deploy the frontend and backend separately, point the frontend API base URL at the deployed backend with `VITE_API_URL`.
+- If you use the included single-service Cloud Run setup, the frontend defaults to `/api` and does not need `VITE_API_URL`.
 - Keep the backend as the only layer that talks to Gemini and other secret-bearing services.
+
+## GitHub Actions + GCP
+
+This repository now includes:
+
+- [CI workflow](.github/workflows/ci.yml) for backend tests/build plus frontend lint/build
+- [Cloud Run deploy workflow](.github/workflows/deploy-cloud-run.yml) using GitHub OIDC instead of a long-lived GCP key
+- A production [Dockerfile](Dockerfile) that builds the frontend and backend into one Cloud Run service
+
+The full setup guide is in [GCP_CLOUD_RUN_SETUP.md](GCP_CLOUD_RUN_SETUP.md).

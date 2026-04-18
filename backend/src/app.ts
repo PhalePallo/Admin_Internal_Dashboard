@@ -1,4 +1,7 @@
 // backend/src/app.ts
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express, { Express, Request, Response } from "express";
 import cors from "cors";
 import authRoutes from "./routes/authRoutes.js";
@@ -16,6 +19,11 @@ import { apiRateLimiter } from "./middlewares/rateLimiter.js";
 import { securityHeaders } from "./middlewares/security.js";
 
 const app: Express = express();
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const frontendBuildDir = path.resolve(__dirname, "../public");
+const frontendIndexPath = path.join(frontendBuildDir, "index.html");
+const hasFrontendBuild = fs.existsSync(frontendIndexPath);
 const defaultAllowedOrigins = [
   "http://localhost:5173",
   "http://127.0.0.1:5173",
@@ -118,6 +126,23 @@ app.use("/api/dashboard", dashboardRoutes);
 
 // AI forecasting and decision support
 app.use("/api/ai", aiForecastRoutes);
+
+if (hasFrontendBuild) {
+  app.use(express.static(frontendBuildDir));
+
+  app.get("*", (req: Request, res: Response, next) => {
+    if (
+      req.path === "/health" ||
+      req.path === "/api" ||
+      req.path.startsWith("/api/")
+    ) {
+      next();
+      return;
+    }
+
+    res.sendFile(frontendIndexPath);
+  });
+}
 
 // ============ 404 HANDLER ============
 app.use((req: Request, res: Response) => {

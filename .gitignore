@@ -5,6 +5,17 @@
 !.env.*.example
 backend/.env
 frontend/.env
+.envrc
+.direnv/
+.secrets/
+*.local
+*.secret
+*.pem
+*.key
+*.p12
+*.crt
+*.cer
+.npmrc
 
 # Dependencies
 node_modules/

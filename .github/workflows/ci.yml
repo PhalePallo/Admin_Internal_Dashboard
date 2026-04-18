@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - ".github/**"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".nvmrc"
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - ".github/**"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".nvmrc"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      CI: "true"
+      NODE_ENV: test
+      SUPABASE_URL: https://example.supabase.co
+      SUPABASE_KEY: ci-anon-key
+      SUPABASE_SERVICE_ROLE_KEY: ci-service-role-key
+      DESKTOP_SUPABASE_URL: https://desktop.example.supabase.co
+      DESKTOP_SUPABASE_SERVICE_ROLE_KEY: ci-desktop-service-role-key
+      MOBILE_SUPABASE_URL: https://mobile.example.supabase.co
+      MOBILE_SUPABASE_SERVICE_ROLE_KEY: ci-mobile-service-role-key
+      DIRECTORY_SUPABASE_URL: https://directory.example.supabase.co
+      DIRECTORY_SUPABASE_SERVICE_ROLE_KEY: ci-directory-service-role-key
+      JWT_SECRET: ci-jwt-secret
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20.20.1
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run backend tests
+        working-directory: backend
+        run: npm test
+
+      - name: Build backend
+        working-directory: backend
+        run: npm run build
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
