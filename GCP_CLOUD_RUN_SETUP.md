@@ -35,6 +35,11 @@ Create these repository variables in GitHub:
 - `GCP_SERVICE_ACCOUNT_EMAIL`
 - `CLOUD_RUN_SERVICE`
 
+If you are using Google Cloud Shell for this dashboard, source
+[ops/gcp/cloudshell-dashboard-env.sh](ops/gcp/cloudshell-dashboard-env.sh) first.
+It preloads the current project defaults and prints the exact GitHub Actions
+variable values to copy.
+
 Example values:
 
 - `GCP_PROJECT_ID=my-gcp-project`
@@ -42,6 +47,13 @@ Example values:
 - `GCP_WORKLOAD_IDENTITY_PROVIDER=projects/123456789/locations/global/workloadIdentityPools/github/providers/github`
 - `GCP_SERVICE_ACCOUNT_EMAIL=github-deployer@my-gcp-project.iam.gserviceaccount.com`
 - `CLOUD_RUN_SERVICE=knit-admin`
+
+For the current dashboard setup, the defaults are:
+
+- `GCP_PROJECT_ID=knitadmindashboard`
+- `GCP_REGION=us-central1`
+- `CLOUD_RUN_SERVICE=knit-admin`
+- `GCP_SERVICE_ACCOUNT_EMAIL=github-deployer@knitadmindashboard.iam.gserviceaccount.com`
 
 ## Recommended GCP APIs
 
