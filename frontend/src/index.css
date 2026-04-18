@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  font-family:
+    "SF Pro Text",
+    "SF Pro Display",
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  background:
+    radial-gradient(circle at top left, rgba(214, 228, 255, 0.32), transparent 28%),
+    radial-gradient(circle at top right, rgba(209, 250, 229, 0.18), transparent 24%),
+    linear-gradient(180deg, #f8fafc 0%, #f3f6fb 100%);
+  color: #0f172a;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top left, rgba(214, 228, 255, 0.32), transparent 28%),
+    radial-gradient(circle at top right, rgba(209, 250, 229, 0.18), transparent 24%),
+    linear-gradient(180deg, #f8fafc 0%, #f3f6fb 100%);
+  color: #0f172a;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+@layer components {
+  .page-shell {
+    background:
+      radial-gradient(circle at top left, rgba(214, 228, 255, 0.22), transparent 32%),
+      radial-gradient(circle at 85% 0%, rgba(191, 219, 254, 0.14), transparent 26%),
+      linear-gradient(180deg, rgba(248, 250, 252, 0.92) 0%, rgba(243, 246, 251, 0.98) 100%);
+  }
+
+  .surface-card {
+    @apply rounded-[24px] border border-white/85 bg-white/92 shadow-[0_22px_50px_-38px_rgba(15,23,42,0.2)] ring-1 ring-slate-950/[0.035] backdrop-blur-md;
+  }
+
+  .surface-panel {
+    @apply rounded-[20px] border border-slate-200/75 bg-slate-50/88 shadow-[inset_0_1px_0_rgba(255,255,255,0.72)];
+  }
+
+  .surface-chip {
+    @apply inline-flex items-center rounded-full border border-slate-200/80 bg-white/90 px-3 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm;
+  }
+
+  .eyebrow-label {
+    @apply text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400;
+  }
+
+  .nav-group-label {
+    @apply px-4 mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400;
+  }
+
+  .section-intro {
+    @apply flex flex-col gap-2 md:flex-row md:items-end md:justify-between;
+  }
+
+  .section-copy {
+    @apply max-w-2xl text-sm leading-7 text-slate-500;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes blob {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  33% {
+    transform: translate(30px, -50px) scale(1.1);
+  }
+  66% {
+    transform: translate(-20px, 20px) scale(0.9);
+  }
+}
+
+.animate-spin-slow {
+  animation: spin 3s linear infinite;
+}
+
+.animate-blob {
+  animation: blob 7s infinite;
+}
+
+.animation-delay-2000 {
+  animation-delay: 2s;
+}
+
+.animation-delay-4000 {
+  animation-delay: 4s;
+}
+
+.animate-fadeInUp {
+  animation: fadeInUp 0.8s ease-out 0.3s forwards;
+  opacity: 0;
+}
