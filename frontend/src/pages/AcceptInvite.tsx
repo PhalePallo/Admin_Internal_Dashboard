@@ -67,6 +67,16 @@ export default function AcceptInvite() {
     const errorDescription = parsedHash.get("error_description");
     const type = parsedHash.get("type");
 
+    console.log("AcceptInvite URL params:", {
+      fullHash: window.location.hash,
+      parsedHash: Object.fromEntries(parsedHash.entries()),
+      accessToken: accessToken ? "present" : "missing",
+      refreshToken: refreshToken ? "present" : "missing",
+      type: type,
+      errorCode,
+      errorDescription
+    });
+
     if (accessToken && refreshToken && type === "invite") {
       setInviteTokens({ accessToken, refreshToken });
       window.history.replaceState({}, document.title, "/accept-invite");

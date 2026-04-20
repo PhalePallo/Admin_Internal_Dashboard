@@ -439,6 +439,13 @@ export const acceptInvite = async (
     const { accessToken, refreshToken, password } =
       req.body as AcceptInviteRequest;
 
+    console.log("Accept invite request body:", {
+      accessToken: accessToken ? "present" : "missing",
+      refreshToken: refreshToken ? "present" : "missing",
+      password: password ? "present" : "missing",
+      fullBody: req.body
+    });
+
     if (!accessToken || !refreshToken) {
       const error = new Error(
         "This invitation link is invalid or incomplete."
