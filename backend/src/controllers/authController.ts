@@ -154,14 +154,22 @@ export const forgotPassword = async (
       throw error;
     }
 
+    const redirectUrl = getRedirectUrl(
+      req,
+      "/reset-password",
+      "RESET_PASSWORD_REDIRECT_URL"
+    );
+    
+    console.log("Forgot password redirect URL:", redirectUrl);
+    console.log("Environment variables:", {
+      RESET_PASSWORD_REDIRECT_URL: process.env.RESET_PASSWORD_REDIRECT_URL,
+      SITE_URL: process.env.SITE_URL
+    });
+
     const { error: resetError } = await supabase.auth.resetPasswordForEmail(
       email,
       {
-        redirectTo: getRedirectUrl(
-          req,
-          "/reset-password",
-          "RESET_PASSWORD_REDIRECT_URL"
-        ),
+        redirectTo: redirectUrl,
       }
     );
 
