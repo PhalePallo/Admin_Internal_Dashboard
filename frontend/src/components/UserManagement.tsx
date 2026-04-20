@@ -110,10 +110,18 @@ export default function UserManagement({ initialUsers }: UserManagementProps) {
     setInvitationError(null);
 
     try {
+      console.log("Fetching pending invitations...");
       const response = await getPendingInvitations();
-      setPendingInvitations(Array.isArray(response?.data) ? response.data : []);
+      console.log("Pending invitations response:", response);
+      const invitations = Array.isArray(response?.data) ? response.data : [];
+      console.log("Setting pending invitations:", invitations);
+      setPendingInvitations(invitations);
     } catch (err) {
       console.error("Fetch pending invitations failed:", err);
+      console.error("Error details:", {
+        message: err instanceof Error ? err.message : "Unknown error",
+        status: err instanceof ApiError ? err.status : "N/A"
+      });
       if (err instanceof ApiError && err.status === 401) {
         return;
       }

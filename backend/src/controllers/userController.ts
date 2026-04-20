@@ -48,7 +48,10 @@ export const getPendingUserInvitations = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    console.log("Fetching pending user invitations...");
     const invitations = await getPendingInvitations();
+    console.log("Pending invitations found:", invitations.length);
+    console.log("Pending invitations data:", invitations);
 
     res.json({
       message: "Pending invitations retrieved successfully",
@@ -56,6 +59,7 @@ export const getPendingUserInvitations = async (
       data: invitations,
     });
   } catch (error) {
+    console.error("Error fetching pending invitations:", error);
     next(error);
   }
 };
