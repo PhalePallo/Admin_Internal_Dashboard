@@ -69,6 +69,11 @@ jobs:
           source: .
           env_vars: |
             NODE_ENV=production
+            AI_PROVIDER=google-gemini-api
+            GEMINI_MODEL=gemini-2.5-flash
+            GEMINI_API_BASE_URL=https://generativelanguage.googleapis.com
+            RESET_PASSWORD_REDIRECT_URL=https://knit-admin-552856661568.us-central1.run.app/reset-password
+            INVITE_REDIRECT_URL=https://knit-admin-552856661568.us-central1.run.app/accept-invite
           env_vars_update_strategy: merge
           flags: >-
             --allow-unauthenticated
