@@ -367,15 +367,26 @@ export const inviteUser = async (
       throw error;
     }
 
+    const inviteRedirectUrl = getRedirectUrl(
+      req,
+      "/accept-invite",
+      "INVITE_REDIRECT_URL"
+    );
+    
+    console.log("Invite user redirect URL:", inviteRedirectUrl);
+    console.log("Environment variables:", {
+      INVITE_REDIRECT_URL: process.env.INVITE_REDIRECT_URL,
+      SITE_URL: process.env.SITE_URL
+    });
+    console.log("Inviting user:", normalizedEmail, "with role:", userRole);
+
     const { data, error: inviteError } =
       await supabaseAdmin.auth.admin.inviteUserByEmail(normalizedEmail, {
         data: { role: userRole },
-        redirectTo: getRedirectUrl(
-          req,
-          "/accept-invite",
-          "INVITE_REDIRECT_URL"
-        ),
+        redirectTo: inviteRedirectUrl,
       });
+
+    console.log("Invite response:", { data, error: inviteError });
 
     if (inviteError) {
       console.error("Supabase invite error:", inviteError);
