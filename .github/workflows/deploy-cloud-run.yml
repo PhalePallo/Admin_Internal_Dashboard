@@ -74,6 +74,7 @@ jobs:
             GEMINI_API_BASE_URL=https://generativelanguage.googleapis.com
             RESET_PASSWORD_REDIRECT_URL=https://knit-admin-552856661568.us-central1.run.app/reset-password
             INVITE_REDIRECT_URL=https://knit-admin-552856661568.us-central1.run.app/accept-invite
+            SITE_URL=https://knit-admin-552856661568.us-central1.run.app
           env_vars_update_strategy: merge
           flags: >-
             --allow-unauthenticated
