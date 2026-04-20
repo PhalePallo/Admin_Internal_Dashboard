@@ -40,6 +40,14 @@ If you are using Google Cloud Shell for this dashboard, source
 It preloads the current project defaults and prints the exact GitHub Actions
 variable values to copy.
 
+The repo also includes two GCP setup scripts:
+
+- [ops/gcp/setup-dashboard-iam.sh](ops/gcp/setup-dashboard-iam.sh)
+- [ops/gcp/deploy-dashboard-source.sh](ops/gcp/deploy-dashboard-source.sh)
+
+These let you do the first GCP setup and the first manual Cloud Run deploy from
+Google Cloud Shell without retyping long `gcloud` commands.
+
 Example values:
 
 - `GCP_PROJECT_ID=my-gcp-project`
@@ -83,12 +91,17 @@ github-deployer@YOUR_PROJECT_ID.iam.gserviceaccount.com
 
 ### 2. Grant the deploy service account the minimum practical roles
 
-For this workflow to deploy Cloud Run from source, the most practical starting point is:
+For this workflow to deploy Cloud Run from source, the least-privilege starting
+point is:
 
-- `roles/run.admin`
-- `roles/iam.serviceAccountUser`
+- `roles/run.sourceDeveloper` on the project
+- `roles/serviceusage.serviceUsageConsumer` on the project
+- `roles/iam.serviceAccountUser` on the Cloud Run runtime service account
 
-If you tighten this later, validate the deploy workflow after every IAM change.
+If the runtime service needs to read Secret Manager secrets, also grant the
+runtime service account:
+
+- `roles/secretmanager.secretAccessor`
 
 ### 3. Grant the Cloud Run builder role to the default build identity
 
@@ -166,6 +179,120 @@ If you use a custom domain or separate frontend host later, also set:
 
 For the included single-service setup, the frontend already talks to the API via `/api`.
 
+## Recommended Cloud Shell flow
+
+Because these helper scripts live in the repository, start by cloning the
+GitHub repo into Cloud Shell:
+
+```bash
+git clone https://github.com/PhalePallo/KnitCash_Admin_Internal_Dashboard.git
+cd KnitCash_Admin_Internal_Dashboard
+source ops/gcp/cloudshell-dashboard-env.sh
+```
+
+This prints the resolved dashboard defaults. You can reprint them any time with:
+
+```bash
+knit_dashboard_summary
+knit_dashboard_github_vars
+```
+
+### 1. Set up IAM, APIs, and GitHub OIDC
+
+Run:
+
+```bash
+ops/gcp/setup-dashboard-iam.sh
+```
+
+This script:
+
+- enables required APIs
+- creates the deployer and runtime service accounts if they do not exist
+- grants the deployer roles required for Cloud Run source deploys
+- grants `roles/run.builder` to the default Cloud Build identity
+- creates or updates the workload identity pool/provider for GitHub Actions
+- grants the GitHub repo permission to impersonate the deployer service account
+- grants `roles/secretmanager.secretAccessor` to the runtime service account
+
+If you want to skip the project-level Secret Manager accessor grant and manage
+per-secret access yourself later, run:
+
+```bash
+GRANT_RUNTIME_SECRET_ACCESSOR=0 ops/gcp/setup-dashboard-iam.sh
+```
+
+### 2. Create the runtime secrets in Secret Manager
+
+At minimum, create these secrets before the first deploy:
+
+- `SUPABASE_URL`
+- `SUPABASE_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `DESKTOP_SUPABASE_URL`
+- `DESKTOP_SUPABASE_SERVICE_ROLE_KEY`
+- `MOBILE_SUPABASE_URL`
+- `MOBILE_SUPABASE_SERVICE_ROLE_KEY`
+- `JWT_SECRET`
+
+Optional but recommended:
+
+- `DIRECTORY_SUPABASE_URL`
+- `DIRECTORY_SUPABASE_SERVICE_ROLE_KEY`
+- `GEMINI_API_KEY`
+
+Create a new secret:
+
+```bash
+printf '%s' 'replace-me' | gcloud secrets create SECRET_NAME --data-file=-
+```
+
+Add a new version to an existing secret:
+
+```bash
+printf '%s' 'replace-me' | gcloud secrets versions add SECRET_NAME --data-file=-
+```
+
+### 3. Run the first manual Cloud Run deploy
+
+After the required secrets exist, run:
+
+```bash
+ops/gcp/deploy-dashboard-source.sh
+```
+
+This script:
+
+- verifies that the required secrets exist
+- deploys the repo root to Cloud Run from source
+- attaches the runtime service account
+- configures the safe low-cost runtime flags already used in GitHub Actions
+- wires the Secret Manager secrets into the Cloud Run service
+- prints the deployed service URL and `/health` check
+
+The script sets these non-secret env vars:
+
+- `NODE_ENV=production`
+- `AI_PROVIDER=google-gemini-api`
+- `GEMINI_MODEL=gemini-2.5-flash`
+- `GEMINI_API_BASE_URL=https://generativelanguage.googleapis.com`
+
+### 4. Add GitHub repository variables
+
+Copy the values printed by:
+
+```bash
+knit_dashboard_github_vars
+```
+
+into GitHub `Settings > Secrets and variables > Actions > Variables`.
+
+### 5. Let GitHub Actions take over future deploys
+
+After the first manual deploy succeeds and the GitHub repository variables are
+set, future pushes to `main` can use
+[deploy-cloud-run.yml](.github/workflows/deploy-cloud-run.yml).
+
 ## Suggested region choice
 
 For the cheapest option, `us-central1` is often the best price anchor.
@@ -210,13 +337,13 @@ That gives you the cheapest meaningful guardrail without adding more infrastruct
 
 ## First deployment checklist
 
-1. Enable the required GCP APIs.
-2. Create the deploy service account.
-3. Set up Workload Identity Federation for GitHub.
-4. Add the GitHub repository variables.
-5. Merge to `main` or run the deploy workflow manually.
-6. Add your runtime env vars and secrets in Cloud Run.
-7. Redeploy once after setting env if needed.
+1. Clone the GitHub repo into Cloud Shell.
+2. Source [ops/gcp/cloudshell-dashboard-env.sh](ops/gcp/cloudshell-dashboard-env.sh).
+3. Run [ops/gcp/setup-dashboard-iam.sh](ops/gcp/setup-dashboard-iam.sh).
+4. Create the required Secret Manager secrets.
+5. Run [ops/gcp/deploy-dashboard-source.sh](ops/gcp/deploy-dashboard-source.sh).
+6. Add the GitHub repository variables.
+7. Re-run the GitHub deploy workflow once if you want to validate GitHub OIDC end to end.
 
 ## Cost notes
 
