@@ -1,4 +1,4 @@
-# KnitCash Admin Internal Dashboard
+# Admin Internal Dashboard
 
 Internal admin dashboard for school operations, payments, reporting, portfolio monitoring, and AI-assisted decision support.
 
